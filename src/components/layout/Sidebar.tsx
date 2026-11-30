@@ -14,7 +14,8 @@ import {
   LogOut,
   PlayCircle,
   Tv,
-  GraduationCap
+  GraduationCap,
+  BookOpen
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { useUI } from '../../contexts/UIContext';
@@ -108,14 +109,15 @@ export function Sidebar() {
         </button>
 
         <button
-          onClick={() => navigateTo('add-resource', 'Opened Add Resources')}
-          className={`w-full flex items-center gap-3 px-4 py-2 rounded-lg text-sm transition-all duration-200 ${currentView === 'add-resource'
-            ? 'bg-blue-50/70 dark:bg-blue-950/50 text-[#003fb1] dark:text-blue-400 font-semibold border-r-4 border-[#003fb1] dark:border-blue-500'
-            : 'text-[#434654] dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/70 hover:text-slate-900 dark:hover:text-slate-100'
-            }`}
+          onClick={() => navigateTo('resources', 'Loaded Study Resources')}
+          className={`w-full flex items-center gap-3 px-4 py-2 rounded-lg text-sm transition-all duration-200 ${
+            currentView === 'resources' || location.pathname.startsWith('/resources') || location.pathname.startsWith('/add-resource')
+              ? 'bg-blue-50/70 dark:bg-blue-950/50 text-[#003fb1] dark:text-blue-400 font-semibold border-r-4 border-[#003fb1] dark:border-blue-500'
+              : 'text-[#434654] dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/70 hover:text-slate-900 dark:hover:text-slate-100'
+          }`}
         >
-          <PlayCircle className="w-4 h-4" />
-          Add Resources
+          <BookOpen className="w-4 h-4" />
+          Resources
         </button>
 
         <button
