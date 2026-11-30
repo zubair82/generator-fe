@@ -16,6 +16,7 @@ import { ManualEntry } from './pages/ManualEntry';
 import { VariantGen } from './pages/VariantGen';
 import { Verification } from './pages/Verification';
 import { Review } from './pages/Review';
+import { Resources } from './pages/Resources';
 import { AddResource } from './pages/AddResource';
 import { Registration } from './pages/Registration';
 import { Students } from './pages/Students';
@@ -49,7 +50,11 @@ function App() {
               <Route path="/variant_gen" element={<VariantGen />} />
               <Route path="/verification" element={<Verification />} />
               <Route path="/review" element={<Review />} />
+              <Route path="/resources" element={<Resources />} />
+              <Route path="/study-library" element={<Navigate to="/resources" replace />} />
+              <Route path="/add-resources" element={<Navigate to="/resources" replace />} />
               <Route path="/add-resource" element={<AddResource />} />
+              <Route path="/add_resource" element={<Navigate to="/add-resource" replace />} />
             </Route>
 
             {/* Default redirect to login (which will auto-redirect to dashboard if authed) */}
