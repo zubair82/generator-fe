@@ -5,6 +5,7 @@ import { useUI } from '../contexts/UIContext';
 import { LivePreview } from '../components/math/LivePreview';
 import { MultilineMathField } from '../components/math/MultilineMathField';
 import { MathToolbar } from '../components/common/MathToolbar';
+import { EXAM_CODES, getSubjectsForExamCode } from '../constants/examConfig';
 
 export function ManualEntry() {
   const navigate = useNavigate();
@@ -116,6 +117,15 @@ export function ManualEntry() {
       fetchQuestion(initialQuestionNo);
     }
   }, []);
+
+  const availableSubjects = getSubjectsForExamCode(examCode);
+
+  useEffect(() => {
+    const validValues = availableSubjects.map((s) => s.value);
+    if (!validValues.includes(manualSubject.toLowerCase())) {
+      setManualSubject(availableSubjects[0].label);
+    }
+  }, [examCode]);
 
   const fetchQuestion = async (qNo: number) => {
     try {
@@ -568,15 +578,21 @@ export function ManualEntry() {
 
             <div>
               <label className="block text-[10px] font-bold text-slate-400 dark:text-slate-400 uppercase tracking-wider mb-2">Exam Code <span className="text-red-500">*</span></label>
-              <input
-                type="text"
+              <select
                 value={examCode}
                 onChange={(e) => setExamCode(e.target.value)}
-                placeholder="e.g. JEE-MAIN-2026"
-                className="w-full bg-white dark:bg-[#1a1e29] border border-[#c3c5d7] dark:border-slate-700 rounded-lg p-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-400 focus:outline-none focus:border-[#003fb1] dark:focus:border-blue-500 focus:ring-1 focus:ring-[#003fb1] dark:focus:ring-blue-500 disabled:bg-slate-100 dark:disabled:bg-slate-800 disabled:text-slate-500 dark:disabled:text-slate-500 disabled:cursor-not-allowed"
+                className="w-full bg-white dark:bg-[#1a1e29] border border-[#c3c5d7] dark:border-slate-700 rounded-lg p-2.5 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#003fb1] dark:focus:border-blue-500 focus:ring-1 focus:ring-[#003fb1] dark:focus:ring-blue-500 disabled:bg-slate-100 dark:disabled:bg-slate-800 disabled:text-slate-500 dark:disabled:text-slate-500 disabled:cursor-not-allowed"
                 required
                 disabled={isPaperLocked}
-              />
+              >
+                <option value="" className="dark:bg-[#1a1e29]">Select Code</option>
+                {EXAM_CODES.map((code) => (
+                  <option key={code} value={code} className="dark:bg-[#1a1e29]">{code}</option>
+                ))}
+                {examCode && !(EXAM_CODES as readonly string[]).includes(examCode) && (
+                  <option value={examCode} className="dark:bg-[#1a1e29]">{examCode}</option>
+                )}
+              </select>
             </div>
 
             <div>
@@ -625,11 +641,11 @@ export function ManualEntry() {
                 onChange={(e) => setManualSubject(e.target.value)}
                 className="w-full bg-white dark:bg-[#1a1e29] border border-[#c3c5d7] dark:border-slate-700 rounded-lg p-2.5 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#003fb1] dark:focus:border-blue-500 focus:ring-1 focus:ring-[#003fb1] dark:focus:ring-blue-500"
               >
-                <option value="mathematics" className="dark:bg-[#1a1e29]">Mathematics</option>
-                <option value="physics" className="dark:bg-[#1a1e29]">Physics</option>
-                <option value="chemistry" className="dark:bg-[#1a1e29]">Chemistry</option>
-                <option value="biology" className="dark:bg-[#1a1e29]">Biology</option>
-                <option value="computer science" className="dark:bg-[#1a1e29]">Computer Science</option>
+                {availableSubjects.map((subj) => (
+                  <option key={subj.value} value={subj.value} className="dark:bg-[#1a1e29]">
+                    {subj.label}
+                  </option>
+                ))}
               </select>
             </div>
 

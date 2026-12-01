@@ -6,6 +6,7 @@ import { LivePreview } from '../components/math/LivePreview';
 import { MultilineMathField } from '../components/math/MultilineMathField';
 import { MathToolbar } from '../components/common/MathToolbar';
 import { smartFormatMath, normalizeQuestion } from '../utils/mathFormatters';
+import { EXAM_CODES, getSubjectOptionsWithFallback } from '../constants/examConfig';
 
 export function Review() {
   const navigate = useNavigate();
@@ -560,10 +561,11 @@ export function Review() {
                   onChange={(e) => setSubject(e.target.value)}
                 >
                   <option value="" disabled className="dark:bg-[#1a1e29]">Select one</option>
-                  <option value="physics" className="dark:bg-[#1a1e29]">Physics</option>
-                  <option value="chemistry" className="dark:bg-[#1a1e29]">Chemistry</option>
-                  <option value="mathematics" className="dark:bg-[#1a1e29]">Mathematics</option>
-                  <option value="biology" className="dark:bg-[#1a1e29]">Biology</option>
+                  {getSubjectOptionsWithFallback(examCode || (paperExamCode !== 'Select Code' ? paperExamCode : ''), subject).map((subj) => (
+                    <option key={subj.value} value={subj.value} className="dark:bg-[#1a1e29]">
+                      {subj.label}
+                    </option>
+                  ))}
                 </select>
               </div>
               
@@ -617,8 +619,12 @@ export function Review() {
                   className="w-full bg-white dark:bg-[#1a1e29] border border-[#c3c5d7] dark:border-slate-700 rounded-lg p-2.5 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#003fb1] dark:focus:border-blue-500 focus:ring-1 focus:ring-[#003fb1] dark:focus:ring-blue-500"
                 >
                   <option value="Select Code" className="dark:bg-[#1a1e29]">Select Code</option>
-                  <option value="JEE" className="dark:bg-[#1a1e29]">JEE</option>
-                  <option value="NEET" className="dark:bg-[#1a1e29]">NEET</option>
+                  {EXAM_CODES.map((code) => (
+                    <option key={code} value={code} className="dark:bg-[#1a1e29]">{code}</option>
+                  ))}
+                  {paperExamCode && paperExamCode !== 'Select Code' && !(EXAM_CODES as readonly string[]).includes(paperExamCode) && (
+                    <option value={paperExamCode} className="dark:bg-[#1a1e29]">{paperExamCode}</option>
+                  )}
                 </select>
               </div>
 

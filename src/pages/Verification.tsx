@@ -5,6 +5,7 @@ import { useUI } from '../contexts/UIContext';
 import { MathToolbar } from '../components/common/MathToolbar';
 
 import { smartFormatMath, normalizeQuestion } from '../utils/mathFormatters';
+import { getSubjectOptionsWithFallback } from '../constants/examConfig';
 import { MultilineMathField } from '../components/math/MultilineMathField';
 import { LivePreview } from '../components/math/LivePreview';
 
@@ -474,10 +475,11 @@ export function Verification() {
                         className={`w-full text-sm border-slate-200 dark:border-slate-700 rounded p-1.5 focus:border-[#003fb1] dark:focus:border-blue-500 outline-none bg-slate-50 dark:bg-[#1a1e29] ${!question.subject ? 'text-slate-400' : 'text-slate-800 dark:text-slate-100'}`}
                       >
                         <option value="" disabled className="dark:bg-[#1a1e29]">Select one</option>
-                        <option value="mathematics" className="dark:bg-[#1a1e29]">Mathematics</option>
-                        <option value="physics" className="dark:bg-[#1a1e29]">Physics</option>
-                        <option value="chemistry" className="dark:bg-[#1a1e29]">Chemistry</option>
-                        <option value="biology" className="dark:bg-[#1a1e29]">Biology</option>
+                        {getSubjectOptionsWithFallback(question?.exam_code || '', question.subject).map((subj) => (
+                          <option key={subj.value} value={subj.value} className="dark:bg-[#1a1e29]">
+                            {subj.label}
+                          </option>
+                        ))}
                       </select>
                     </div>
                     <div>
