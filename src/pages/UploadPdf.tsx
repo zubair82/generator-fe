@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { ArrowLeft, RotateCw, Sparkles, UploadCloud, Trash2, Clock, Sliders, FileCheck2, Check, Terminal, Cpu, CheckCircle2, AlertCircle } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useUI } from '../contexts/UIContext';
+import { EXAM_CODES } from '../constants/examConfig';
 
 export interface ExtractionLog {
   id: string;
@@ -619,8 +620,9 @@ export function UploadPdf() {
               className="w-full bg-white dark:bg-[#1a1e29] border border-[#c3c5d7] dark:border-slate-700 rounded-lg p-2.5 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#003fb1] dark:focus:border-blue-500 focus:ring-1 focus:ring-[#003fb1] dark:focus:ring-blue-500"
             >
               <option className="dark:bg-[#1a1e29]">Select Code</option>
-              <option className="dark:bg-[#1a1e29]">JEE</option>
-              <option className="dark:bg-[#1a1e29]">NEET</option>
+              {EXAM_CODES.map((code) => (
+                <option key={code} className="dark:bg-[#1a1e29]">{code}</option>
+              ))}
             </select>
           </div>
 

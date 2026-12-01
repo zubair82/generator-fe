@@ -6,6 +6,7 @@ import { LivePreview } from '../components/math/LivePreview';
 import { MultilineMathField } from '../components/math/MultilineMathField';
 import { MathToolbar } from '../components/common/MathToolbar';
 import { smartFormatMath, normalizeQuestion } from '../utils/mathFormatters';
+import { getSubjectOptionsWithFallback } from '../constants/examConfig';
 
 export function VariantGen() {
   const navigate = useNavigate();
@@ -586,10 +587,11 @@ export function VariantGen() {
                       onChange={(e) => setVariant({ ...variant, subject: e.target.value })}
                     >
                       <option value="" disabled>Select one</option>
-                      <option value="physics">Physics</option>
-                      <option value="chemistry">Chemistry</option>
-                      <option value="mathematics">Mathematics</option>
-                      <option value="biology">Biology</option>
+                      {getSubjectOptionsWithFallback(variant?.exam_code || question?.exam_code || '', variant.subject).map((subj) => (
+                        <option key={subj.value} value={subj.value}>
+                          {subj.label}
+                        </option>
+                      ))}
                     </select>
                   )}
                 </div>
