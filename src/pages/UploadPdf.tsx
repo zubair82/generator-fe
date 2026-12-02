@@ -218,6 +218,33 @@ export function UploadPdf() {
       let buffer = '';
       let isCompleted = false;
 
+      const processStreamLine = (line: string) => {
+        if (!line.trim()) return;
+        let event: any;
+        try {
+          event = JSON.parse(line);
+        } catch {
+          // Ignore malformed/incomplete JSON fragment lines
+          return;
+        }
+
+        if (event.type === 'log') {
+          if (event.progress) setExtractionProgress(event.progress);
+          addLog(
+            event.stage || 'VLM',
+            event.message || '',
+            event.level === 'error' ? 'error' : event.level === 'warning' ? 'warning' : event.stage === 'VLM' ? 'vlm' : 'info',
+            event.detail
+          );
+        } else if (event.type === 'complete') {
+          isCompleted = true;
+          setExtractionProgress(100);
+          addLog('JSON-PARSE', `Extraction complete! Extracted ${event.total || 0} questions.`, 'success');
+        } else if (event.type === 'error') {
+          throw new Error(event.detail || 'Extraction failed on server');
+        }
+      };
+
       if (reader) {
         while (true) {
           const { done, value } = await reader.read();
@@ -228,31 +255,18 @@ export function UploadPdf() {
           buffer = lines.pop() || ''; // Keep incomplete line in buffer
 
           for (const line of lines) {
-            if (!line.trim()) continue;
-            try {
-              const event = JSON.parse(line);
-              if (event.type === 'log') {
-                if (event.progress) setExtractionProgress(event.progress);
-                addLog(
-                  event.stage || 'VLM',
-                  event.message || '',
-                  event.level === 'error' ? 'error' : event.level === 'warning' ? 'warning' : event.stage === 'VLM' ? 'vlm' : 'info',
-                  event.detail
-                );
-              } else if (event.type === 'complete') {
-                isCompleted = true;
-                setExtractionProgress(100);
-                addLog('JSON-PARSE', `Extraction complete! Extracted ${event.total || 0} questions.`, 'success');
-              } else if (event.type === 'error') {
-                throw new Error(event.detail || 'Extraction failed on server');
-              }
-            } catch (parseErr: any) {
-              if (parseErr.message && !parseErr.message.includes('JSON')) {
-                throw parseErr;
-              }
-            }
+            processStreamLine(line);
           }
         }
+      }
+
+      buffer += decoder.decode();
+      if (buffer.trim()) {
+        processStreamLine(buffer);
+      }
+
+      if (!isCompleted) {
+        throw new Error('AI extraction stream ended before completing. Please check server logs or retry.');
       }
 
       // 3. Call the appropriate upload API ONLY AFTER stream finishes & paper is in DB
