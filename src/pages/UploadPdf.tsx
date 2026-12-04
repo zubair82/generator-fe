@@ -2,7 +2,8 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { ArrowLeft, RotateCw, Sparkles, UploadCloud, Trash2, Clock, Sliders, FileCheck2, Check, Terminal, Cpu, CheckCircle2, AlertCircle } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useUI } from '../contexts/UIContext';
-import { EXAM_CODES } from '../constants/examConfig';
+import { useExamTypesTree } from '../hooks/useExamTypesTree';
+import { ExamCodeOptions } from '../components/common/ExamCodeOptions';
 
 export interface ExtractionLog {
   id: string;
@@ -16,6 +17,7 @@ export interface ExtractionLog {
 export function UploadPdf() {
   const navigate = useNavigate();
   const { addToast } = useUI();
+  const { examTree, isLoading: isLoadingExamTypes, hasExamCode } = useExamTypesTree();
 
   // Local component state
   const [uploadedFile, setUploadedFile] = useState<{ name: string; size: string } | null>(null);
@@ -28,7 +30,7 @@ export function UploadPdf() {
 
   const [isExtracting, setIsExtracting] = useState(false);
   const [extractionProgress, setExtractionProgress] = useState(0);
-  const [pdfSubject, setPdfSubject] = useState('Select Subject');
+  const [pdfSubject, setPdfSubject] = useState('Select Code');
   const [pdfExamCode, setPdfExamCode] = useState('');
   const [expectedQuestions, setExpectedQuestions] = useState('');
   const [paperName, setPaperName] = useState('');
@@ -633,10 +635,14 @@ export function UploadPdf() {
               onChange={(e) => setPdfSubject(e.target.value)}
               className="w-full bg-white dark:bg-[#1a1e29] border border-[#c3c5d7] dark:border-slate-700 rounded-lg p-2.5 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#003fb1] dark:focus:border-blue-500 focus:ring-1 focus:ring-[#003fb1] dark:focus:ring-blue-500"
             >
-              <option className="dark:bg-[#1a1e29]">Select Code</option>
-              {EXAM_CODES.map((code) => (
-                <option key={code} className="dark:bg-[#1a1e29]">{code}</option>
-              ))}
+              <ExamCodeOptions
+                examTree={examTree}
+                isLoading={isLoadingExamTypes}
+                currentValue={pdfSubject}
+                emptyOptionValue="Select Code"
+                emptyOptionLabel="Select Code"
+                hasExamCode={hasExamCode}
+              />
             </select>
           </div>
 
