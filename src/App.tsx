@@ -22,6 +22,7 @@ import { Registration } from './pages/Registration';
 import { Students } from './pages/Students';
 import { Teachers } from './pages/Teachers';
 import { TeacherDetail } from './pages/TeacherDetail';
+import { Exams } from './pages/Exams';
 
 function App() {
   return (
@@ -42,6 +43,8 @@ function App() {
               <Route path="/admin/teachers" element={<Navigate to="/teachers" replace />} />
               <Route path="/admin/teachers/:id" element={<TeacherDetail />} />
               <Route path="/teachers/:id" element={<TeacherDetail />} />
+              <Route path="/exams" element={<Exams />} />
+              <Route path="/admin/exams" element={<Navigate to="/exams" replace />} />
               <Route path="/papers" element={<Papers />} />
               <Route path="/students" element={<Students />} />
               <Route path="/student_roster" element={<Navigate to="/students" replace />} />

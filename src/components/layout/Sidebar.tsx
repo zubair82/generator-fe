@@ -15,7 +15,8 @@ import {
   PlayCircle,
   Tv,
   GraduationCap,
-  BookOpen
+  BookOpen,
+  ClipboardList
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { useUI } from '../../contexts/UIContext';
@@ -29,13 +30,15 @@ export function Sidebar() {
 
   const currentView = (location.pathname.split('/')[1] || 'dashboard') as ViewType;
   const isTeachersActive = location.pathname.startsWith('/teachers') || location.pathname.startsWith('/admin/teachers');
+  const isExamsActive = location.pathname.startsWith('/exams') || location.pathname.startsWith('/admin/exams');
   const userRole = (user?.role || '').toUpperCase();
   const isAdmin = userRole === 'ADMIN' || 
                   userRole === 'SUPER_ADMIN' ||
                   userRole.includes('ADMIN') ||
                   window.location.hostname.startsWith('admin.') || 
                   window.location.hostname.includes('admin') || 
-                  isTeachersActive;
+                  isTeachersActive ||
+                  isExamsActive;
 
   const navigateTo = (view: ViewType, message: string) => {
     navigate('/' + view);
@@ -72,18 +75,31 @@ export function Sidebar() {
           Dashboard
         </button>
 
-        {/* Teachers - Shown on Admin Portal */}
+        {/* Teachers & Exams - Shown on Admin Portal */}
         {isAdmin && (
-          <button
-            onClick={() => navigateTo('teachers', 'Loaded Teacher Directory')}
-            className={`w-full flex items-center gap-3 px-4 py-2 rounded-lg text-sm transition-all duration-200 ${isTeachersActive
-              ? 'bg-blue-50/70 dark:bg-blue-950/50 text-[#003fb1] dark:text-blue-400 font-semibold border-r-4 border-[#003fb1] dark:border-blue-500'
-              : 'text-[#434654] dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/70 hover:text-slate-900 dark:hover:text-slate-100'
-              }`}
-          >
-            <GraduationCap className="w-4 h-4" />
-            Teachers
-          </button>
+          <>
+            <button
+              onClick={() => navigateTo('teachers', 'Loaded Teacher Directory')}
+              className={`w-full flex items-center gap-3 px-4 py-2 rounded-lg text-sm transition-all duration-200 ${isTeachersActive
+                ? 'bg-blue-50/70 dark:bg-blue-950/50 text-[#003fb1] dark:text-blue-400 font-semibold border-r-4 border-[#003fb1] dark:border-blue-500'
+                : 'text-[#434654] dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/70 hover:text-slate-900 dark:hover:text-slate-100'
+                }`}
+            >
+              <GraduationCap className="w-4 h-4" />
+              Teachers
+            </button>
+
+            <button
+              onClick={() => navigateTo('exams', 'Loaded Exam Types Configuration')}
+              className={`w-full flex items-center gap-3 px-4 py-2 rounded-lg text-sm transition-all duration-200 ${isExamsActive
+                ? 'bg-blue-50/70 dark:bg-blue-950/50 text-[#003fb1] dark:text-blue-400 font-semibold border-r-4 border-[#003fb1] dark:border-blue-500'
+                : 'text-[#434654] dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/70 hover:text-slate-900 dark:hover:text-slate-100'
+                }`}
+            >
+              <ClipboardList className="w-4 h-4" />
+              Exams
+            </button>
+          </>
         )}
 
         <button
