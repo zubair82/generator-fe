@@ -22,6 +22,7 @@ import { useUI } from '../contexts/UIContext';
 
 export interface ExamTypeItem {
   id: number;
+  parent_id?: number | null;
   exam_code: string;
   name: string;
   subjects: string[];
@@ -30,6 +31,7 @@ export interface ExamTypeItem {
   total_marks: number;
   positive_marks: number;
   negative_marks: number;
+  display_order?: number;
   is_active: boolean;
   created_at?: string;
   updated_at?: string;
@@ -43,6 +45,8 @@ interface ExamTypesResponse {
 interface ExamFormState {
   exam_code: string;
   name: string;
+  parent_exam_code: string;
+  display_order: string;
   subjects: string[];
   subjectInput: string;
   duration_seconds: string;
@@ -56,6 +60,8 @@ interface ExamFormState {
 const INITIAL_FORM_STATE: ExamFormState = {
   exam_code: '',
   name: '',
+  parent_exam_code: '',
+  display_order: '0',
   subjects: [],
   subjectInput: '',
   duration_seconds: '10800',
@@ -129,6 +135,8 @@ export function Exams() {
   const queryString = queryParams.toString();
   const examsUrl = `${apiUrl}/api/v1/admin/exam-types${queryString ? `?${queryString}` : ''}`;
 
+  const allExamsUrl = `${apiUrl}/api/v1/admin/exam-types`;
+
   const {
     data: examsResponse,
     error: examsError,
@@ -140,7 +148,39 @@ export function Exams() {
     dedupingInterval: 5000
   });
 
+  const { data: allExamsResponse, mutate: mutateAllExams } = useSWR<ExamTypesResponse>(
+    queryString ? allExamsUrl : null,
+    authFetcher,
+    {
+      revalidateOnFocus: false,
+      dedupingInterval: 10000
+    }
+  );
+
   const exams = useMemo(() => examsResponse?.data || [], [examsResponse]);
+  const allExams = useMemo(
+    () => (queryString ? allExamsResponse?.data || exams : exams),
+    [queryString, allExamsResponse, exams]
+  );
+
+  const examByIdMap = useMemo(() => {
+    const map = new Map<number, ExamTypeItem>();
+    allExams.forEach((item) => map.set(item.id, item));
+    return map;
+  }, [allExams]);
+
+  const availableParentExams = useMemo(() => {
+    return allExams.filter((item) => {
+      if (item.parent_id != null) return false;
+      if (editingExam && item.id === editingExam.id) return false;
+      return true;
+    });
+  }, [allExams, editingExam]);
+
+  const editingHasChildren = useMemo(() => {
+    if (!editingExam) return false;
+    return allExams.some((item) => item.parent_id === editingExam.id);
+  }, [allExams, editingExam]);
 
   const stats = useMemo(() => {
     const total = exams.length;
@@ -180,9 +220,12 @@ export function Exams() {
 
   const openEditModal = (exam: ExamTypeItem) => {
     setEditingExam(exam);
+    const parentRecord = exam.parent_id != null ? examByIdMap.get(exam.parent_id) : undefined;
     setFormState({
       exam_code: exam.exam_code || '',
       name: exam.name || '',
+      parent_exam_code: parentRecord?.exam_code || '',
+      display_order: String(exam.display_order ?? 0),
       subjects: Array.isArray(exam.subjects) ? [...exam.subjects] : [],
       subjectInput: '',
       duration_seconds: String(exam.duration_seconds ?? 10800),
@@ -277,6 +320,21 @@ export function Exams() {
     const totalMarks = parseFloat(formState.total_marks);
     const positiveMarks = parseFloat(formState.positive_marks);
     const negativeMarks = parseFloat(formState.negative_marks);
+    const rawDisplayOrder = formState.display_order.trim();
+    const displayOrder = rawDisplayOrder === '' ? 0 : parseInt(rawDisplayOrder, 10);
+
+    let mappedParentId: number | null = null;
+    const cleanParentCode = formState.parent_exam_code.trim().toUpperCase();
+    if (cleanParentCode) {
+      const parentMatch = allExams.find(
+        (item) => item.exam_code.toUpperCase() === cleanParentCode
+      );
+      if (!parentMatch) {
+        addToast(`Parent exam code "${cleanParentCode}" not found`, 'warning');
+        return;
+      }
+      mappedParentId = parentMatch.id;
+    }
 
     if (!examCodeClean) {
       addToast('Exam Code is required', 'warning');
@@ -310,8 +368,13 @@ export function Exams() {
       addToast('Please enter valid negative marks', 'warning');
       return;
     }
+    if (isNaN(displayOrder) || displayOrder < 0) {
+      addToast('Please enter a valid non-negative display order', 'warning');
+      return;
+    }
 
     const payload = {
+      parent_id: mappedParentId,
       exam_code: examCodeClean,
       name: nameClean,
       subjects: finalSubjects,
@@ -320,6 +383,7 @@ export function Exams() {
       total_marks: totalMarks,
       positive_marks: positiveMarks,
       negative_marks: negativeMarks,
+      display_order: displayOrder,
       is_active: formState.is_active
     };
 
@@ -355,7 +419,7 @@ export function Exams() {
       );
       setIsModalOpen(false);
       setEditingExam(null);
-      await mutate();
+      await Promise.all([mutate(), queryString ? mutateAllExams() : Promise.resolve()]);
     } catch (err: any) {
       addToast(err.message || 'Failed to save exam type', 'error');
     } finally {
@@ -571,13 +635,21 @@ export function Exams() {
                       {/* Exam Code & Name */}
                       <td className="py-4 px-6">
                         <div className="flex flex-col gap-1">
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center flex-wrap gap-2">
                             <span
                               className={`px-2 py-0.5 rounded-md font-mono font-bold text-xs border ${badgeStyle}`}
                             >
                               {exam.exam_code}
                             </span>
                             <span className="text-[11px] font-mono text-slate-400">#{exam.id}</span>
+                            {exam.parent_id != null && (
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-800/60">
+                                Parent: {examByIdMap.get(exam.parent_id)?.exam_code || `#${exam.parent_id}`}
+                              </span>
+                            )}
+                            <span className="text-[10px] font-mono text-slate-400">
+                              Order: {exam.display_order ?? 0}
+                            </span>
                           </div>
                           <span className="font-bold text-slate-900 dark:text-slate-100">
                             {exam.name}
@@ -749,6 +821,48 @@ export function Exams() {
                       onChange={(e) => setFormState((prev) => ({ ...prev, name: e.target.value }))}
                       placeholder="e.g. GATE Computer Science"
                       required
+                      className="w-full bg-white dark:bg-[#1a1e29] border border-slate-300 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-[#003fb1] dark:focus:border-blue-500 focus:ring-1 focus:ring-[#003fb1]"
+                    />
+                  </div>
+                </div>
+
+                {/* Optional Hierarchy Fields: Parent Exam Code & Display Order */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div className="sm:col-span-2">
+                    <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
+                      Parent Exam Code <span className="text-slate-400 font-normal normal-case">(optional)</span>
+                    </label>
+                    <select
+                      value={formState.parent_exam_code}
+                      onChange={(e) => setFormState((prev) => ({ ...prev, parent_exam_code: e.target.value }))}
+                      disabled={editingHasChildren}
+                      className="w-full bg-white dark:bg-[#1a1e29] border border-slate-300 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#003fb1] dark:focus:border-blue-500 focus:ring-1 focus:ring-[#003fb1] disabled:opacity-60 disabled:cursor-not-allowed"
+                    >
+                      <option value="">None (Top-level Exam Category)</option>
+                      {availableParentExams.map((parent) => (
+                        <option key={parent.id} value={parent.exam_code}>
+                          {parent.exam_code} — {parent.name}
+                        </option>
+                      ))}
+                    </select>
+                    {editingHasChildren && (
+                      <p className="text-[11px] text-amber-600 dark:text-amber-400 mt-1">
+                        This is a parent category with sub-exams and cannot be nested under another parent.
+                      </p>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
+                      Display Order <span className="text-slate-400 font-normal normal-case">(optional)</span>
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="1"
+                      value={formState.display_order}
+                      onChange={(e) => setFormState((prev) => ({ ...prev, display_order: e.target.value }))}
+                      placeholder="0"
                       className="w-full bg-white dark:bg-[#1a1e29] border border-slate-300 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-[#003fb1] dark:focus:border-blue-500 focus:ring-1 focus:ring-[#003fb1]"
                     />
                   </div>
