@@ -1,11 +1,12 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { ArrowLeft, Eye, Pencil, PlusCircle } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useUI } from '../contexts/UIContext';
 import { LivePreview } from '../components/math/LivePreview';
 import { MultilineMathField } from '../components/math/MultilineMathField';
 import { MathToolbar } from '../components/common/MathToolbar';
-import { EXAM_CODES, getSubjectsForExamCode } from '../constants/examConfig';
+import { useExamTypesTree } from '../hooks/useExamTypesTree';
+import { ExamCodeOptions } from '../components/common/ExamCodeOptions';
 
 export function ManualEntry() {
   const navigate = useNavigate();
@@ -19,7 +20,7 @@ export function ManualEntry() {
   const [questionsCount, setQuestionsCount] = useState(initialCount);
   const [currentQuestionNo, setCurrentQuestionNo] = useState(initialQuestionNo);
   const [currentQuestionId, setCurrentQuestionId] = useState<number | null>(null);
-  const [manualSubject, setManualSubject] = useState('Mathematics');
+  const [manualSubject, setManualSubject] = useState('');
   const [manualDifficulty, setManualSubjectDifficulty] = useState<'Easy' | 'Medium' | 'Hard'>('Medium');
   const [manualTags, setManualTags] = useState<string[]>([]);
   const [estimatedTime, setEstimatedTime] = useState('');
@@ -118,14 +119,24 @@ export function ManualEntry() {
     }
   }, []);
 
-  const availableSubjects = getSubjectsForExamCode(examCode);
+  const { examTree, isLoading: isLoadingExamTypes, getSubjectsForCode, hasExamCode } = useExamTypesTree();
+  const availableSubjects = useMemo(
+    () => getSubjectsForCode(examCode),
+    [getSubjectsForCode, examCode]
+  );
 
   useEffect(() => {
-    const validValues = availableSubjects.map((s) => s.value);
-    if (!validValues.includes(manualSubject.toLowerCase())) {
-      setManualSubject(availableSubjects[0].label);
+    if (!examCode) {
+      if (manualSubject) setManualSubject('');
+      return;
     }
-  }, [examCode]);
+    if (isLoadingExamTypes || availableSubjects.length === 0) return;
+
+    const validValues = availableSubjects.map((s) => s.toLowerCase());
+    if (!manualSubject || !validValues.includes(manualSubject.toLowerCase())) {
+      setManualSubject(availableSubjects[0]);
+    }
+  }, [examCode, availableSubjects, isLoadingExamTypes]);
 
   const fetchQuestion = async (qNo: number) => {
     try {
@@ -148,7 +159,7 @@ export function ManualEntry() {
           setExplanation(q.explanation || '');
           setDiagrams(q.diagrams && q.diagrams.length > 0 ? q.diagrams[0] : '');
           setManualSubjectDifficulty(q.difficulty || 'Medium');
-          setManualSubject(q.subject || 'Mathematics');
+          setManualSubject(q.subject || '');
           setManualTags(q.tag ? q.tag.split(',').map((t: string) => t.trim()) : []);
           setEstimatedTime(q.estimated_time_seconds ? q.estimated_time_seconds.toString() : '');
         }
@@ -585,13 +596,14 @@ export function ManualEntry() {
                 required
                 disabled={isPaperLocked}
               >
-                <option value="" className="dark:bg-[#1a1e29]">Select Code</option>
-                {EXAM_CODES.map((code) => (
-                  <option key={code} value={code} className="dark:bg-[#1a1e29]">{code}</option>
-                ))}
-                {examCode && !(EXAM_CODES as readonly string[]).includes(examCode) && (
-                  <option value={examCode} className="dark:bg-[#1a1e29]">{examCode}</option>
-                )}
+                <ExamCodeOptions
+                  examTree={examTree}
+                  isLoading={isLoadingExamTypes}
+                  currentValue={examCode}
+                  emptyOptionValue=""
+                  emptyOptionLabel="Select Code"
+                  hasExamCode={hasExamCode}
+                />
               </select>
             </div>
 
@@ -639,13 +651,22 @@ export function ManualEntry() {
               <select
                 value={manualSubject ? manualSubject.toLowerCase() : ''}
                 onChange={(e) => setManualSubject(e.target.value)}
-                className="w-full bg-white dark:bg-[#1a1e29] border border-[#c3c5d7] dark:border-slate-700 rounded-lg p-2.5 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#003fb1] dark:focus:border-blue-500 focus:ring-1 focus:ring-[#003fb1] dark:focus:ring-blue-500"
+                disabled={!examCode || (isLoadingExamTypes && availableSubjects.length === 0)}
+                className="w-full bg-white dark:bg-[#1a1e29] border border-[#c3c5d7] dark:border-slate-700 rounded-lg p-2.5 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#003fb1] dark:focus:border-blue-500 focus:ring-1 focus:ring-[#003fb1] dark:focus:ring-blue-500 disabled:bg-slate-100 dark:disabled:bg-slate-800 disabled:text-slate-500 dark:disabled:text-slate-500 disabled:cursor-not-allowed"
               >
-                {availableSubjects.map((subj) => (
-                  <option key={subj.value} value={subj.value} className="dark:bg-[#1a1e29]">
-                    {subj.label}
+                {!examCode ? (
+                  <option value="" className="dark:bg-[#1a1e29]">Select Exam Code first</option>
+                ) : availableSubjects.length === 0 ? (
+                  <option value="" className="dark:bg-[#1a1e29]">
+                    {isLoadingExamTypes ? 'Loading subjects...' : 'No subjects available for selected exam code'}
                   </option>
-                ))}
+                ) : (
+                  availableSubjects.map((subj) => (
+                    <option key={subj} value={subj.toLowerCase()} className="dark:bg-[#1a1e29]">
+                      {subj}
+                    </option>
+                  ))
+                )}
               </select>
             </div>
 
