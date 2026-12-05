@@ -196,6 +196,28 @@ export function TeacherDetail() {
     { revalidateOnFocus: true, dedupingInterval: 5000 }
   );
 
+  // Strict Normalization for Core Data directly from Database (before early returns so hooks stay unconditional)
+  const rawCore = (coreResponse?.data || {}) as any;
+  const rawIdentity = rawCore.identity || rawCore || {};
+  const rawFinancials = rawCore.financials || {};
+  const rawVolume = rawCore.volume || {};
+  const rawAttribution = rawFinancials.attribution || {};
+
+  const teacherId = String(rawIdentity.teacher_id || id || '');
+  const bannerPath = rawIdentity.banner_path || null;
+
+  // Resolved Banner URL calculation
+  const resolvedBannerUrl = useMemo(() => {
+    if (!bannerPath) return null;
+    if (bannerPath.startsWith('http://') || bannerPath.startsWith('https://')) {
+      return bannerPath;
+    }
+    if (bannerPath.startsWith('/')) {
+      return `${apiUrl}${bannerPath}`;
+    }
+    return `${apiUrl}/api/banner/${teacherId}/${bannerPath}`;
+  }, [bannerPath, apiUrl, teacherId]);
+
   // Loading skeleton when initial core data is fetching
   if (isCoreLoading && !coreResponse) {
     return (
@@ -313,21 +335,12 @@ export function TeacherDetail() {
     );
   }
 
-  // Strict Normalization for Core Data directly from Database
-  const rawCore = (coreResponse?.data || {}) as any;
-  const rawIdentity = rawCore.identity || rawCore || {};
-  const rawFinancials = rawCore.financials || {};
-  const rawVolume = rawCore.volume || {};
-  const rawAttribution = rawFinancials.attribution || {};
-
-  const teacherId = String(rawIdentity.teacher_id || id || '');
   const instituteName = String(rawIdentity.institute_name || rawIdentity.name || 'Educator');
   const teacherName = String(rawIdentity.name || rawIdentity.institute_name || 'Educator');
   const email = String(rawIdentity.email || '');
   const phone = rawIdentity.phone || null;
   const upiId = rawIdentity.upi_id || null;
   const bio = rawIdentity.bio || null;
-  const bannerPath = rawIdentity.banner_path || null;
   const referralCode = rawIdentity.referral_code || null;
   const status = String(rawIdentity.status || 'ACTIVE').toUpperCase();
   const joinedAt = rawIdentity.joined_at || null;
@@ -388,18 +401,6 @@ export function TeacherDetail() {
     has_next: false,
     has_previous: payoutsPage > 1
   };
-
-  // Resolved Banner URL calculation
-  const resolvedBannerUrl = useMemo(() => {
-    if (!bannerPath) return null;
-    if (bannerPath.startsWith('http://') || bannerPath.startsWith('https://')) {
-      return bannerPath;
-    }
-    if (bannerPath.startsWith('/')) {
-      return `${apiUrl}${bannerPath}`;
-    }
-    return `${apiUrl}/api/banner/${teacherId}/${bannerPath}`;
-  }, [bannerPath, apiUrl, teacherId]);
 
   const handleCopy = (text: string, field: string) => {
     if (!text) {
