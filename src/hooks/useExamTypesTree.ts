@@ -13,6 +13,8 @@ export interface ExamTypeTreeItem {
   total_marks: number;
   positive_marks: number;
   negative_marks: number;
+  positive_marks_fraction?: string | null;
+  negative_marks_fraction?: string | null;
   display_order?: number;
   is_active: boolean;
   children?: ExamTypeTreeItem[];

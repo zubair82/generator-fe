@@ -31,6 +31,8 @@ export interface ExamTypeItem {
   total_marks: number;
   positive_marks: number;
   negative_marks: number;
+  positive_marks_fraction?: string | null;
+  negative_marks_fraction?: string | null;
   display_order?: number;
   is_active: boolean;
   created_at?: string;
@@ -79,6 +81,47 @@ const CODE_BADGE_STYLES: Record<string, string> = {
   CAT: 'bg-amber-50 dark:bg-amber-950/70 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-800/70',
   GATE: 'bg-indigo-50 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-400 border-indigo-200 dark:border-indigo-800/70'
 };
+
+function gcdInt(a: number, b: number): number {
+  let x = Math.abs(a);
+  let y = Math.abs(b);
+  while (y !== 0) {
+    const t = y;
+    y = x % y;
+    x = t;
+  }
+  return x || 1;
+}
+
+function parseMarkInput(raw: string): { value: number; fraction: string | null } | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  const fracMatch = trimmed.match(/^(\d+)\s*\/\s*(\d+)$/);
+  if (fracMatch) {
+    const num = parseInt(fracMatch[1], 10);
+    const den = parseInt(fracMatch[2], 10);
+    if (!Number.isFinite(num) || !Number.isFinite(den) || den <= 0) return null;
+    const div = gcdInt(num, den);
+    const simpNum = num / div;
+    const simpDen = den / div;
+    return {
+      value: num / den,
+      fraction: simpDen > 1 ? `${simpNum}/${simpDen}` : null
+    };
+  }
+
+  if (!/^\d+(\.\d+)?$/.test(trimmed)) return null;
+  const val = Number(trimmed);
+  if (!Number.isFinite(val) || val < 0) return null;
+  return { value: val, fraction: null };
+}
+
+function formatMarkBadge(value: number, fraction?: string | null): string {
+  if (fraction && fraction.trim()) return fraction.trim();
+  if (!Number.isFinite(value)) return '0';
+  return String(Number(value.toFixed(4)));
+}
 
 export function Exams() {
   const { token } = useAuth();
@@ -231,8 +274,8 @@ export function Exams() {
       duration_seconds: String(exam.duration_seconds ?? 10800),
       total_questions: String(exam.total_questions ?? ''),
       total_marks: String(exam.total_marks ?? ''),
-      positive_marks: String(exam.positive_marks ?? 4),
-      negative_marks: String(exam.negative_marks ?? 1),
+      positive_marks: exam.positive_marks_fraction || String(exam.positive_marks ?? 4),
+      negative_marks: exam.negative_marks_fraction || String(exam.negative_marks ?? 1),
       is_active: Boolean(exam.is_active)
     });
     setIsModalOpen(true);
@@ -317,9 +360,9 @@ export function Exams() {
 
     const durationSec = parseInt(formState.duration_seconds, 10);
     const totalQuestions = parseInt(formState.total_questions, 10);
-    const totalMarks = parseFloat(formState.total_marks);
-    const positiveMarks = parseFloat(formState.positive_marks);
-    const negativeMarks = parseFloat(formState.negative_marks);
+    const parsedTotalMarks = parseMarkInput(formState.total_marks);
+    const parsedPositiveMarks = parseMarkInput(formState.positive_marks);
+    const parsedNegativeMarks = parseMarkInput(formState.negative_marks);
     const rawDisplayOrder = formState.display_order.trim();
     const displayOrder = rawDisplayOrder === '' ? 0 : parseInt(rawDisplayOrder, 10);
 
@@ -356,16 +399,16 @@ export function Exams() {
       addToast('Please enter a valid total questions count', 'warning');
       return;
     }
-    if (isNaN(totalMarks) || totalMarks <= 0) {
-      addToast('Please enter a valid total marks value', 'warning');
+    if (!parsedTotalMarks || parsedTotalMarks.value <= 0) {
+      addToast('Please enter a valid positive total marks value (e.g. 100 or 22.5)', 'warning');
       return;
     }
-    if (isNaN(positiveMarks) || positiveMarks < 0) {
-      addToast('Please enter valid positive marks', 'warning');
+    if (!parsedPositiveMarks || parsedPositiveMarks.value < 0) {
+      addToast('Please enter valid positive marks (e.g. 4, 2.5, or 1/2)', 'warning');
       return;
     }
-    if (isNaN(negativeMarks) || negativeMarks < 0) {
-      addToast('Please enter valid negative marks', 'warning');
+    if (!parsedNegativeMarks || parsedNegativeMarks.value < 0) {
+      addToast('Please enter valid negative marks (e.g. 0.25, 0.33, or 1/3)', 'warning');
       return;
     }
     if (isNaN(displayOrder) || displayOrder < 0) {
@@ -380,9 +423,11 @@ export function Exams() {
       subjects: finalSubjects,
       duration_seconds: durationSec,
       total_questions: totalQuestions,
-      total_marks: totalMarks,
-      positive_marks: positiveMarks,
-      negative_marks: negativeMarks,
+      total_marks: parsedTotalMarks.value,
+      positive_marks: parsedPositiveMarks.fraction ?? parsedPositiveMarks.value,
+      negative_marks: parsedNegativeMarks.fraction ?? parsedNegativeMarks.value,
+      positive_marks_fraction: parsedPositiveMarks.fraction,
+      negative_marks_fraction: parsedNegativeMarks.fraction,
       display_order: displayOrder,
       is_active: formState.is_active
     };
@@ -706,10 +751,10 @@ export function Exams() {
                       <td className="py-4 px-6 whitespace-nowrap">
                         <div className="inline-flex items-center gap-1.5">
                           <span className="px-2 py-0.5 rounded-md text-xs font-bold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/60">
-                            +{exam.positive_marks}
+                            +{formatMarkBadge(exam.positive_marks, exam.positive_marks_fraction)}
                           </span>
                           <span className="px-2 py-0.5 rounded-md text-xs font-bold bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-800/60">
-                            -{exam.negative_marks}
+                            -{formatMarkBadge(exam.negative_marks, exam.negative_marks_fraction)}
                           </span>
                         </div>
                       </td>
@@ -963,12 +1008,11 @@ export function Exams() {
                       Total Marks <span className="text-red-500">*</span>
                     </label>
                     <input
-                      type="number"
-                      min="1"
-                      step="0.01"
+                      type="text"
+                      inputMode="decimal"
                       value={formState.total_marks}
                       onChange={(e) => setFormState((prev) => ({ ...prev, total_marks: e.target.value }))}
-                      placeholder="e.g. 300"
+                      placeholder="e.g. 100 or 22.5"
                       required
                       className="w-full bg-white dark:bg-[#1a1e29] border border-slate-300 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#003fb1] dark:focus:border-blue-500 focus:ring-1 focus:ring-[#003fb1]"
                     />
@@ -982,15 +1026,20 @@ export function Exams() {
                       Positive Marks <span className="text-red-500">*</span>
                     </label>
                     <input
-                      type="number"
-                      min="0"
-                      step="0.01"
+                      type="text"
+                      inputMode="decimal"
                       value={formState.positive_marks}
                       onChange={(e) => setFormState((prev) => ({ ...prev, positive_marks: e.target.value }))}
-                      placeholder="e.g. 4.0"
+                      placeholder="e.g. 1, 2.5 or 1/2"
                       required
                       className="w-full bg-white dark:bg-[#1a1e29] border border-slate-300 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#003fb1] dark:focus:border-blue-500 focus:ring-1 focus:ring-[#003fb1]"
                     />
+                    {formState.positive_marks.includes('/') && (() => {
+                      const p = parseMarkInput(formState.positive_marks);
+                      return p ? (
+                        <span className="text-[11px] text-slate-400 mt-1 block">= {Number(p.value.toFixed(4))} marks</span>
+                      ) : null;
+                    })()}
                   </div>
 
                   <div>
@@ -998,15 +1047,20 @@ export function Exams() {
                       Negative Marks <span className="text-red-500">*</span>
                     </label>
                     <input
-                      type="number"
-                      min="0"
-                      step="0.01"
+                      type="text"
+                      inputMode="decimal"
                       value={formState.negative_marks}
                       onChange={(e) => setFormState((prev) => ({ ...prev, negative_marks: e.target.value }))}
-                      placeholder="e.g. 1.0"
+                      placeholder="e.g. 0.25 or 1/3"
                       required
                       className="w-full bg-white dark:bg-[#1a1e29] border border-slate-300 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#003fb1] dark:focus:border-blue-500 focus:ring-1 focus:ring-[#003fb1]"
                     />
+                    <span className="text-[11px] text-slate-400 mt-1 block">
+                      {formState.negative_marks.includes('/') && (() => {
+                        const p = parseMarkInput(formState.negative_marks);
+                        return p ? `= ${Number(p.value.toFixed(4))} per wrong answer` : 'Invalid fraction (use e.g. 1/3)';
+                      })() || 'Decimals (0.25) or fractions (1/3)'}
+                    </span>
                   </div>
 
                   <div>

@@ -978,7 +978,7 @@ export function Dashboard() {
                   const tierBadge = act.tier_badge || act.tierBadge || 'Direct (70%)';
                   const tierType = act.tier_type || act.tierType || 'direct';
                   const timeAgo = act.time_ago || act.timeAgo || 'just now';
-                  const rawScore = act.score || `${Math.round(act.marks_obtained || 0)}/${Math.round(act.total_marks || 100)}`;
+                  const rawScore = act.score || `${Number((act.marks_obtained || 0).toFixed(2))}/${Number((act.total_marks || 100).toFixed(2))}`;
                   const scoreVal = rawScore.replace(/^Score:\s*/i, '');
 
                   return (
