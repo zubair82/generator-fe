@@ -438,7 +438,7 @@ export const convertLineBreaks = (text: string) => {
 };
 
 export const smartFormatMath = (md: any) => {
-  if (!md) return '';
+  if (md === null || md === undefined || md === '') return '';
 
   let p = String(md);
 
@@ -612,13 +612,47 @@ export const mathLiveToMarkdown = (ml: string) => {
   return result;
 };
 
+const normalizeOptionKey = (rawKey: unknown, fallbackIndex: number, isZeroBased: boolean): string => {
+  if (rawKey !== undefined && rawKey !== null) {
+    const cleaned = String(rawKey).trim().replace(/^[\(\[]+|[\)\].:]+$/g, '').trim().toUpperCase();
+    if (/^[A-Z]$/.test(cleaned)) {
+      return cleaned;
+    }
+    if (/^\d+$/.test(cleaned)) {
+      const num = parseInt(cleaned, 10);
+      const letterIndex = isZeroBased ? num : num - 1;
+      if (letterIndex >= 0 && letterIndex < 26) {
+        return String.fromCharCode(65 + letterIndex);
+      }
+    }
+  }
+  return String.fromCharCode(65 + fallbackIndex);
+};
+
+const extractOptionValue = (opt: any): string => {
+  if (opt === null || opt === undefined) return '';
+  if (typeof opt === 'string' || typeof opt === 'number') return String(opt);
+  if (typeof opt === 'object') {
+    if (opt.latex !== undefined && opt.latex !== null && String(opt.latex) !== '') {
+      return String(opt.latex);
+    }
+    if (opt.text !== undefined && opt.text !== null && String(opt.text) !== '') {
+      return String(opt.text);
+    }
+    if (opt.value !== undefined && opt.value !== null && String(opt.value) !== '') {
+      return String(opt.value);
+    }
+  }
+  return '';
+};
+
 export const normalizeQuestion = (q: any) => {
   if (!q) return q;
   
   // Format standard math fields
-  q.question_latex = smartFormatMath(q.question_latex || '');
-  q.answer = smartFormatMath(q.answer || '');
-  q.explanation = smartFormatMath(q.explanation || '');
+  q.question_latex = smartFormatMath(q.question_latex ?? '');
+  q.answer = smartFormatMath(q.answer ?? '');
+  q.explanation = smartFormatMath(q.explanation ?? '');
 
   // Handle options formatting
   if (!q.options && q.question_type !== 'numerical') {
@@ -627,23 +661,67 @@ export const normalizeQuestion = (q: any) => {
     q.options = null;
   }
   
+  let inferredCorrectOption: string | null = null;
+
   if (q.options) {
     if (typeof q.options === 'string') {
       try { q.options = JSON.parse(q.options); } catch (e) { q.options = {}; }
     }
-    const newOpts: any = {};
+    const newOpts: Record<string, string> = {};
     if (Array.isArray(q.options)) {
+      const isZeroBased = q.options.some((opt: any) => {
+        const id = opt && typeof opt === 'object' ? String(opt.option_id ?? '').trim() : '';
+        return id === '0';
+      });
       q.options.forEach((opt: any, i: number) => {
-        newOpts[opt.option_id || i] = smartFormatMath(opt.latex || opt.text || opt);
+        const rawId = opt && typeof opt === 'object' ? (opt.option_id ?? opt.id ?? opt.label) : undefined;
+        const letter = normalizeOptionKey(rawId, i, isZeroBased);
+        newOpts[letter] = smartFormatMath(extractOptionValue(opt));
+        if (opt && typeof opt === 'object' && opt.is_correct === true) {
+          inferredCorrectOption = letter;
+        }
       });
       q.options = newOpts;
-    } else {
-      Object.keys(q.options).forEach(k => {
-        newOpts[k] = smartFormatMath(q.options[k]);
+    } else if (typeof q.options === 'object') {
+      const keys = Object.keys(q.options);
+      const isZeroBased = keys.some((k) => k.trim() === '0');
+      let optIdx = 0;
+      keys.forEach((k) => {
+        const lowerKey = k.trim().toLowerCase();
+        if (lowerKey === 'correct') {
+          const rawCorrect = q.options[k];
+          if (rawCorrect !== undefined && rawCorrect !== null && String(rawCorrect).trim() !== '') {
+            inferredCorrectOption = normalizeOptionKey(rawCorrect, 0, isZeroBased);
+          }
+          return;
+        }
+        const letter = normalizeOptionKey(k, optIdx, isZeroBased);
+        newOpts[letter] = smartFormatMath(extractOptionValue(q.options[k]));
+        optIdx++;
       });
       q.options = newOpts;
     }
+
+    // Resolve _correctOption from is_correct flag or q.answer (letter, text match, or numeric option ID)
+    if (!inferredCorrectOption && q.answer) {
+      const rawAns = String(q.answer).trim();
+      const upperAns = rawAns.replace(/^[\(\[]+|[\)\].:]+$/g, '').trim().toUpperCase();
+      if (['A', 'B', 'C', 'D'].includes(upperAns)) {
+        inferredCorrectOption = upperAns;
+      } else {
+        const matchedEntry = Object.entries(newOpts).find(
+          ([, val]) => val.trim() !== '' && val.trim().toLowerCase() === rawAns.toLowerCase()
+        );
+        if (matchedEntry) {
+          inferredCorrectOption = matchedEntry[0];
+        } else if (/^[1-4]$/.test(upperAns)) {
+          inferredCorrectOption = String.fromCharCode(64 + parseInt(upperAns, 10));
+        }
+      }
+    }
   }
+
+  q._correctOption = inferredCorrectOption;
 
   // Handle diagrams parsing
   if (q.diagrams) {
