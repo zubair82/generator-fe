@@ -85,16 +85,21 @@ export function Review() {
     
     setQuestionText(pQ.question_latex || '');
     setExplanation(pQ.explanation || '');
-    setAnswer(pQ.answer || '');
-    setCorrectOption(pQ.answer as any || null);
+    const resolvedCorrect =
+      pQ._correctOption ||
+      (['A', 'B', 'C', 'D'].includes(String(pQ.answer || '').trim().toUpperCase())
+        ? String(pQ.answer).trim().toUpperCase()
+        : null);
+    setAnswer(pQ.answer || resolvedCorrect || '');
+    setCorrectOption((resolvedCorrect as 'A' | 'B' | 'C' | 'D' | null) || null);
     
     setDiagrams(pQ.diagrams || '');
     
     const opts = pQ.options || {};
-    setOptionA(opts['A'] || '');
-    setOptionB(opts['B'] || '');
-    setOptionC(opts['C'] || '');
-    setOptionD(opts['D'] || '');
+    setOptionA(opts['A'] ?? '');
+    setOptionB(opts['B'] ?? '');
+    setOptionC(opts['C'] ?? '');
+    setOptionD(opts['D'] ?? '');
   };
 
   const fetchingRef = useRef(false);
@@ -429,6 +434,9 @@ export function Review() {
                       checked={correctOption === opt}
                       onChange={() => {
                         setCorrectOption(opt as 'A' | 'B' | 'C' | 'D');
+                        if (!answer || ['A', 'B', 'C', 'D', '1', '2', '3', '4'].includes(answer.trim().toUpperCase())) {
+                          setAnswer(opt);
+                        }
                       }}
                       className="w-4 h-4 text-[#003fb1] dark:text-blue-500 bg-white dark:bg-[#1a1e29] border-slate-300 dark:border-slate-600 accent-[#003fb1] dark:accent-blue-500 focus:ring-[#003fb1] dark:focus:ring-blue-500 cursor-pointer"
                     />
