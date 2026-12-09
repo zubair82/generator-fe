@@ -33,7 +33,7 @@ export function Review() {
   const [answer, setAnswer] = useState('');
   const [explanation, setExplanation] = useState('');
   const [diagrams, setDiagrams] = useState('');
-  
+
   const [loading, setLoading] = useState(true);
   const [previewMode, setPreviewMode] = useState(true);
   const [metadataTab, setMetadataTab] = useState<'question' | 'paper'>('question');
@@ -47,10 +47,10 @@ export function Review() {
   const [paperPrice, setPaperPrice] = useState('0');
   const [paperTotalQuestions, setPaperTotalQuestions] = useState('');
   const [isUpdatingPaper, setIsUpdatingPaper] = useState(false);
-  
+
   const [activeFieldId, setActiveFieldId] = useState<string | null>(null);
   const [activeLineIndex, setActiveLineIndex] = useState<number>(0);
-  
+
   const mfRefs = useRef<{ [key: string]: (HTMLElement | null)[] }>({});
 
   const handleFocus = (fieldId: string, lineIndex: number) => {
@@ -71,9 +71,9 @@ export function Review() {
   const processLoadedQuestion = (prodData: any) => {
     let pQ = prodData.question;
     pQ = normalizeQuestion(pQ);
-    
+
     setTotalQuestions(prodData.total_questions || 0);
-    
+
     setCurrentQNo(pQ.question_no);
     setQuestionId(pQ.question_id);
     setSubject(pQ.subject || 'Mathematics');
@@ -82,7 +82,7 @@ export function Review() {
     setExamCode(pQ.exam_code || '');
     setEstimatedTime(pQ.estimated_time_seconds !== undefined && pQ.estimated_time_seconds !== null ? String(pQ.estimated_time_seconds) : '');
     setQuestionType(pQ.question_type || 'mcq');
-    
+
     setQuestionText(pQ.question_latex || '');
     setExplanation(pQ.explanation || '');
     const resolvedCorrect =
@@ -92,9 +92,9 @@ export function Review() {
         : null);
     setAnswer(pQ.answer || resolvedCorrect || '');
     setCorrectOption((resolvedCorrect as 'A' | 'B' | 'C' | 'D' | null) || null);
-    
+
     setDiagrams(pQ.diagrams || '');
-    
+
     const opts = pQ.options || {};
     setOptionA(opts['A'] ?? '');
     setOptionB(opts['B'] ?? '');
@@ -111,19 +111,19 @@ export function Review() {
     try {
       const token = localStorage.getItem('auth_token');
       const headers = { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' };
-      
+
       const prodRes = await fetch(`${import.meta.env.VITE_API_URL}/api/production-questions/by-state?paper_name=${encodeURIComponent(paper)}&state=Reviewed,Sandbox-Verified,Sandbox-Skipped`, { headers });
-      
+
       if (prodRes.status === 404) {
         addToast('No more questions to review for this paper.', 'success');
         navigate('/papers');
         return;
       }
       if (!prodRes.ok) throw new Error('Failed to fetch next production question');
-      
+
       const prodData = await prodRes.json();
       processLoadedQuestion(prodData);
-      
+
     } catch (err) {
       console.error(err);
       addToast('Error loading review data', 'error');
@@ -138,17 +138,17 @@ export function Review() {
     try {
       const token = localStorage.getItem('auth_token');
       const headers = { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' };
-      
+
       const res = await fetch(`${import.meta.env.VITE_API_URL}/api/production-question?paper_name=${encodeURIComponent(paper)}&question_no=${qNo}`, { headers });
-      
+
       if (!res.ok) {
         addToast(`Could not load question ${qNo}`, 'error');
         return;
       }
-      
+
       const prodData = await res.json();
       processLoadedQuestion(prodData);
-      
+
     } catch (err) {
       console.error(err);
       addToast('Error loading review data', 'error');
@@ -282,12 +282,12 @@ export function Review() {
 
   const handleFinalize = async () => {
     if (questionId === null) return;
-    
+
     setLoading(true);
     try {
       const token = localStorage.getItem('auth_token');
       const headers = { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' };
-      
+
       const parsedEstimatedTime = estimatedTime.trim() !== '' && !isNaN(Number(estimatedTime)) ? parseInt(estimatedTime, 10) : null;
 
       const payload = {
@@ -301,18 +301,18 @@ export function Review() {
         tag: tag,
         estimated_time_seconds: parsedEstimatedTime
       };
-      
+
       const res = await fetch(`${import.meta.env.VITE_API_URL}/api/production-questions/${questionId}`, {
         method: 'PUT',
         headers,
         body: JSON.stringify(payload)
       });
-      
+
       if (!res.ok) {
         const errorText = await res.text();
         throw new Error(`Failed to update question: ${errorText}`);
       }
-      
+
       addToast('Question updated successfully!', 'success');
       loadNextQuestion();
     } catch (err: any) {
@@ -344,7 +344,7 @@ export function Review() {
         </div>
 
         <div className="flex gap-2">
-          <button 
+          <button
             className="flex items-center justify-center bg-white dark:bg-[#252b3b] border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 px-4 py-2.5 rounded-lg text-sm font-semibold transition-all shadow-sm disabled:opacity-50"
             onClick={() => {
               if (currentQNo && currentQNo > 1) loadQuestionByNo(currentQNo - 1);
@@ -353,8 +353,8 @@ export function Review() {
           >
             Previous
           </button>
-          
-          <button 
+
+          <button
             className="flex items-center justify-center bg-white dark:bg-[#252b3b] border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 px-4 py-2.5 rounded-lg text-sm font-semibold transition-all shadow-sm disabled:opacity-50"
             onClick={() => {
               if (currentQNo && currentQNo < totalQuestions) loadQuestionByNo(currentQNo + 1);
@@ -364,7 +364,7 @@ export function Review() {
             Next
           </button>
 
-          <button 
+          <button
             className="flex items-center gap-2 bg-[#003fb1] dark:bg-blue-600 hover:bg-[#002f8a] dark:hover:bg-blue-700 text-white px-5 py-2.5 rounded-lg text-sm font-semibold transition-all shadow-sm disabled:opacity-50 ml-2"
             onClick={handleFinalize}
             disabled={loading}
@@ -377,7 +377,14 @@ export function Review() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-4 lg:h-[calc(100vh-160px)] overflow-y-auto pr-1">
           <div className="flex justify-between items-center mb-4">
-            <h3 className="text-sm font-bold uppercase tracking-wider text-slate-800 dark:text-slate-200">Review Content</h3>
+            <div className="flex items-center gap-2.5">
+              <h3 className="text-sm font-bold uppercase tracking-wider text-slate-800 dark:text-slate-200">Review Content</h3>
+              {currentQNo !== null && (
+                <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950/70 text-[#003fb1] dark:text-blue-400 border border-blue-200/70 dark:border-blue-800/70">
+                  Question {currentQNo}
+                </span>
+              )}
+            </div>
             <div className="flex items-center gap-2 bg-slate-100 dark:bg-slate-800 p-1 rounded-lg">
               <button
                 onClick={() => setPreviewMode(false)}
@@ -397,19 +404,19 @@ export function Review() {
           </div>
 
           {!previewMode && <MathToolbar activeField={activeFieldId} onInsertSymbol={handleInsertSymbol} />}
-          
-            <div className="bg-white dark:bg-[#252b3b] border border-[#c3c5d7] dark:border-slate-700/70 rounded-xl p-6 shadow-sm transition-colors">
+
+          <div className="bg-white dark:bg-[#252b3b] border border-[#c3c5d7] dark:border-slate-700/70 rounded-xl p-6 shadow-sm transition-colors">
             <label className="block font-semibold text-sm text-slate-800 dark:text-slate-100 mb-2">1. Question Content <span className="text-red-500">*</span></label>
             {previewMode ? (
-               <LivePreview content={questionText} diagramsText={diagrams} />
+              <LivePreview content={questionText} diagramsText={diagrams} />
             ) : (
-               <MultilineMathField
-                 ref={(el: any) => mfRefs.current['Question'] = el}
-                 fieldId="Question"
-                 onFocus={handleFocus}
-                 value={questionText || ''}
-                 onChange={(val: string) => setQuestionText(val)}
-               />
+              <MultilineMathField
+                ref={(el: any) => mfRefs.current['Question'] = el}
+                fieldId="Question"
+                onFocus={handleFocus}
+                value={questionText || ''}
+                onChange={(val: string) => setQuestionText(val)}
+              />
             )}
           </div>
 
@@ -442,102 +449,100 @@ export function Review() {
                     />
                     <span className="font-bold text-xs bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 px-3 py-1 rounded">{opt}</span>
                     {previewMode ? (
-                       <div className="flex-1 min-w-0">
-                         <LivePreview content={opt === 'A' ? optionA : opt === 'B' ? optionB : opt === 'C' ? optionC : optionD} diagramsText={diagrams} />
-                       </div>
+                      <div className="flex-1 min-w-0">
+                        <LivePreview content={opt === 'A' ? optionA : opt === 'B' ? optionB : opt === 'C' ? optionC : optionD} diagramsText={diagrams} />
+                      </div>
                     ) : (
-                       <div className="flex-1 min-w-0">
-                         <MultilineMathField
-                           ref={(el: any) => mfRefs.current[`Option ${opt}`] = el}
-                           fieldId={`Option ${opt}`}
-                           onFocus={handleFocus}
-                           value={opt === 'A' ? optionA : opt === 'B' ? optionB : opt === 'C' ? optionC : optionD}
-                           onChange={(val: string) => {
-                             if (opt === 'A') setOptionA(val);
-                             if (opt === 'B') setOptionB(val);
-                             if (opt === 'C') setOptionC(val);
-                             if (opt === 'D') setOptionD(val);
-                           }}
-                         />
-                       </div>
+                      <div className="flex-1 min-w-0">
+                        <MultilineMathField
+                          ref={(el: any) => mfRefs.current[`Option ${opt}`] = el}
+                          fieldId={`Option ${opt}`}
+                          onFocus={handleFocus}
+                          value={opt === 'A' ? optionA : opt === 'B' ? optionB : opt === 'C' ? optionC : optionD}
+                          onChange={(val: string) => {
+                            if (opt === 'A') setOptionA(val);
+                            if (opt === 'B') setOptionB(val);
+                            if (opt === 'C') setOptionC(val);
+                            if (opt === 'D') setOptionD(val);
+                          }}
+                        />
+                      </div>
                     )}
                   </div>
                 ))}
               </div>
             </div>
           )}
-          
+
           <div className="bg-white dark:bg-[#252b3b] border border-[#c3c5d7] dark:border-slate-700/70 rounded-xl p-6 shadow-sm transition-colors">
             <label className="block font-semibold text-sm text-slate-800 dark:text-slate-100 mb-2">3. Answer <span className="text-red-500">*</span></label>
             {previewMode ? (
-               <LivePreview content={answer} diagramsText={diagrams} />
+              <LivePreview content={answer} diagramsText={diagrams} />
             ) : (
-               <MultilineMathField
-                 ref={(el: any) => mfRefs.current['Answer'] = el}
-                 fieldId="Answer"
-                 onFocus={handleFocus}
-                 value={answer || ''}
-                 onChange={(val: string) => setAnswer(val)}
-               />
+              <MultilineMathField
+                ref={(el: any) => mfRefs.current['Answer'] = el}
+                fieldId="Answer"
+                onFocus={handleFocus}
+                value={answer || ''}
+                onChange={(val: string) => setAnswer(val)}
+              />
             )}
           </div>
-          
+
           <div className="bg-white dark:bg-[#252b3b] border border-[#c3c5d7] dark:border-slate-700/70 rounded-xl p-6 shadow-sm transition-colors">
             <label className="block font-semibold text-sm text-slate-800 dark:text-slate-100 mb-2">4. Explanation <span className="text-red-500">*</span></label>
             {previewMode ? (
-               <LivePreview content={explanation} diagramsText={diagrams} />
+              <LivePreview content={explanation} diagramsText={diagrams} />
             ) : (
-               <MultilineMathField
-                 ref={(el: any) => mfRefs.current['Explanation'] = el}
-                 fieldId="Explanation"
-                 onFocus={handleFocus}
-                 value={explanation || ''}
-                 onChange={(val: string) => setExplanation(val)}
-               />
+              <MultilineMathField
+                ref={(el: any) => mfRefs.current['Explanation'] = el}
+                fieldId="Explanation"
+                onFocus={handleFocus}
+                value={explanation || ''}
+                onChange={(val: string) => setExplanation(val)}
+              />
             )}
-           </div>
-           
-           <div className="bg-white dark:bg-[#252b3b] border border-[#c3c5d7] dark:border-slate-700/70 rounded-xl p-6 shadow-sm transition-colors">
+          </div>
+
+          <div className="bg-white dark:bg-[#252b3b] border border-[#c3c5d7] dark:border-slate-700/70 rounded-xl p-6 shadow-sm transition-colors">
             <div className="flex justify-between items-center mb-2">
               <label className="block font-semibold text-sm text-slate-800 dark:text-slate-100">5. Diagrams</label>
               <span className="text-[10px] text-slate-400 dark:text-slate-400 font-medium bg-slate-100 dark:bg-slate-700 px-2 py-0.5 rounded uppercase tracking-wider">Paste Image Here</span>
             </div>
             {previewMode ? (
-               <LivePreview content={diagrams} />
+              <LivePreview content={diagrams} />
             ) : (
-               <textarea
-                 className="w-full min-h-[100px] bg-slate-50 dark:bg-[#1a1e29] border border-slate-200 dark:border-slate-700 rounded-lg p-3 text-sm text-slate-700 dark:text-slate-100 outline-none focus:border-[#003fb1] dark:focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition-all font-mono resize-y"
-                 placeholder="Paste cropped image here (Cmd+V / Ctrl+V)"
-                 value={diagrams || ''}
-                 onChange={(e) => setDiagrams(e.target.value)}
-                 onPaste={handleImagePaste}
-               />
+              <textarea
+                className="w-full min-h-[100px] bg-slate-50 dark:bg-[#1a1e29] border border-slate-200 dark:border-slate-700 rounded-lg p-3 text-sm text-slate-700 dark:text-slate-100 outline-none focus:border-[#003fb1] dark:focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition-all font-mono resize-y"
+                placeholder="Paste cropped image here (Cmd+V / Ctrl+V)"
+                value={diagrams || ''}
+                onChange={(e) => setDiagrams(e.target.value)}
+                onPaste={handleImagePaste}
+              />
             )}
-           </div>
-         </div>
- 
+          </div>
+        </div>
+
         <div className="space-y-4 lg:h-[calc(100vh-160px)] overflow-y-auto pr-1">
           {/* Metadata Tab Switcher */}
           <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-xl border border-slate-200 dark:border-slate-700/60">
             <button
               type="button"
               onClick={() => setMetadataTab('question')}
-              className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold transition-all ${
-                metadataTab === 'question'
-                  ? 'bg-white dark:bg-[#252b3b] text-[#003fb1] dark:text-blue-400 shadow-sm'
-                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
-              }`}
+              className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold transition-all ${metadataTab === 'question'
+                ? 'bg-white dark:bg-[#252b3b] text-[#003fb1] dark:text-blue-400 shadow-sm'
+                : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                }`}
             >
               Question Metadata
             </button>
             <button
               type="button"
               onClick={() => setMetadataTab('paper')}
-              className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold transition-all ${
-                metadataTab === 'paper'
-                  ? 'bg-white dark:bg-[#252b3b] text-[#003fb1] dark:text-blue-400 shadow-sm'
-                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
-              }`}
+              className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold transition-all ${metadataTab === 'paper'
+                ? 'bg-white dark:bg-[#252b3b] text-[#003fb1] dark:text-blue-400 shadow-sm'
+                : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                }`}
             >
               Paper Metadata
             </button>
@@ -553,14 +558,14 @@ export function Review() {
                   {status || 'Unknown'}
                 </div>
               </div>
-              
+
               <div>
                 <label className="text-xs font-bold text-slate-800 dark:text-slate-200 mb-2 block uppercase tracking-wide">Exam Code</label>
                 <div className="p-2 bg-slate-100 dark:bg-[#1a1e29] border border-slate-200 dark:border-slate-700 rounded-lg text-sm text-slate-500 dark:text-slate-400 font-medium">
                   {examCode || 'Unknown'}
                 </div>
               </div>
-              
+
               <div>
                 <label className="text-xs font-bold text-slate-800 dark:text-slate-200 mb-2 block uppercase tracking-wide">Subject <span className="text-red-500">*</span></label>
                 <select
@@ -576,7 +581,7 @@ export function Review() {
                   ))}
                 </select>
               </div>
-              
+
               <div>
                 <label className="text-xs font-bold text-slate-800 dark:text-slate-200 mb-2 block uppercase tracking-wide">Tag/Topic <span className="text-red-500">*</span></label>
                 <input
