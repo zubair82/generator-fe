@@ -36,6 +36,8 @@ export interface TeacherApplicationItem {
   name: string;
   email: string;
   channel_url?: string | null;
+  institute_name?: string | null;
+  address?: string | null;
   submitted_at?: string | null;
   status: 'PENDING' | 'APPROVED' | 'REJECTED' | string;
   admin_notes?: string | null;
@@ -758,6 +760,8 @@ export function Teachers() {
                 <tr>
                   <th className="py-3 px-6">Applicant Name</th>
                   <th className="py-3 px-6">Email Address</th>
+                  <th className="py-3 px-6">Institute Name</th>
+                  <th className="py-3 px-6">Address</th>
                   <th className="py-3 px-6">Channel / Portfolio</th>
                   <th className="py-3 px-6">Submitted Date</th>
                   <th className="py-3 px-6">Status</th>
@@ -767,7 +771,7 @@ export function Teachers() {
               <tbody className="divide-y divide-slate-100 dark:divide-slate-700/50">
                 {isApplicationsLoading ? (
                   <tr>
-                    <td colSpan={6} className="py-12 text-center text-slate-400">
+                    <td colSpan={8} className="py-12 text-center text-slate-400">
                       <div className="flex items-center justify-center gap-2">
                         <RefreshCw className="w-4 h-4 animate-spin text-blue-600" />
                         <span>Loading applications from database...</span>
@@ -782,6 +786,16 @@ export function Teachers() {
                       </td>
                       <td className="py-4 px-6 text-xs text-slate-600 dark:text-slate-400">
                         {app.email || '—'}
+                      </td>
+                      <td className="py-4 px-6 text-xs font-semibold text-slate-800 dark:text-slate-200">
+                        {app.institute_name || <span className="text-slate-400 font-normal">—</span>}
+                      </td>
+                      <td className="py-4 px-6 text-xs text-slate-600 dark:text-slate-300 max-w-xs">
+                        {app.address ? (
+                          <span className="whitespace-pre-wrap break-words leading-relaxed">{app.address}</span>
+                        ) : (
+                          <span className="text-slate-400">—</span>
+                        )}
                       </td>
                       <td className="py-4 px-6">
                         {app.channel_url ? (
@@ -843,7 +857,7 @@ export function Teachers() {
                   ))
                 ) : (
                   <tr>
-                    <td colSpan={6} className="py-12 text-center text-slate-400 text-sm">
+                    <td colSpan={8} className="py-12 text-center text-slate-400 text-sm">
                       No applications found for selected status filter.
                     </td>
                   </tr>

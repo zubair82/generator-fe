@@ -18,11 +18,12 @@ import {
   HelpCircle,
   Layers,
   ChevronDown,
-  AtSign,
-  Hash,
-  User as UserIcon,
+  Link2,
+  ExternalLink,
   Plus,
-  Trash2
+  Trash2,
+  Building2,
+  MapPin
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useUI } from '../contexts/UIContext';
@@ -30,15 +31,23 @@ import { Footer, getStudentAppUrl } from '../components/layout/Footer';
 
 interface ChannelEntry {
   id: string;
-  name: string;
-  handle: string;
-  channelId: string;
+  channelUrl: string;
+}
+
+interface ApplicationChannelMeta {
+  name?: string;
+  handle?: string;
+  id?: string;
+  channel_url?: string;
+  subject?: string;
 }
 
 interface ApplicationData {
   id: string;
   user_id: string;
-  channel_data: Record<string, { name: string; handle: string; id: string; subject?: string }>;
+  channel_data: Record<string, ApplicationChannelMeta | string>;
+  institute_name?: string | null;
+  address?: string | null;
   status: 'pending' | 'approved' | 'rejected';
   admin_notes?: string | null;
   created_at?: string;
@@ -61,10 +70,12 @@ export function Registration() {
   const { addToast } = useUI();
   const navigate = useNavigate();
 
-  // Multi-channel state with 3 distinct fields per channel
+  // Multi-channel, Institute Name & Address state
   const [channels, setChannels] = useState<ChannelEntry[]>([
-    { id: '1', name: '', handle: '', channelId: '' }
+    { id: '1', channelUrl: '' }
   ]);
+  const [instituteName, setInstituteName] = useState('');
+  const [address, setAddress] = useState('');
   const [primarySubject, setPrimarySubject] = useState('');
 
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -111,7 +122,7 @@ export function Registration() {
   const addChannel = () => {
     setChannels(prev => [
       ...prev,
-      { id: Date.now().toString(), name: '', handle: '', channelId: '' }
+      { id: Date.now().toString(), channelUrl: '' }
     ]);
   };
 
@@ -123,10 +134,10 @@ export function Registration() {
     setChannels(prev => prev.filter((_, idx) => idx !== indexToRemove));
   };
 
-  const updateChannel = (index: number, field: keyof ChannelEntry, value: string) => {
+  const updateChannelUrl = (index: number, value: string) => {
     setChannels(prev => {
       const updated = [...prev];
-      updated[index] = { ...updated[index], [field]: value };
+      updated[index] = { ...updated[index], channelUrl: value };
       return updated;
     });
   };
@@ -134,21 +145,29 @@ export function Registration() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    // Validation across all channel cards
+    const cleanInstituteName = instituteName.trim();
+    const cleanAddress = address.trim();
+
+    const nonEmptyChannels: { index: number; rawUrl: string }[] = [];
     for (let i = 0; i < channels.length; i++) {
-      const ch = channels[i];
-      if (!ch.name.trim()) {
-        addToast(`Please enter the Channel Name for Channel ${i + 1}.`, 'error');
-        return;
+      const rawUrl = channels[i].channelUrl.trim();
+      if (rawUrl) {
+        if (!rawUrl.toLowerCase().includes('youtube.com/') && !rawUrl.startsWith('@')) {
+          addToast(`Channel ${i + 1} must be a valid youtube.com channel URL (e.g. https://www.youtube.com/@handle).`, 'error');
+          return;
+        }
+        nonEmptyChannels.push({ index: i, rawUrl });
       }
-      if (!ch.handle.trim()) {
-        addToast(`Please enter the Channel Handle for Channel ${i + 1}.`, 'error');
-        return;
-      }
-      if (!ch.channelId.trim()) {
-        addToast(`Please enter the Channel ID for Channel ${i + 1}.`, 'error');
-        return;
-      }
+    }
+
+    if (nonEmptyChannels.length === 0 && !cleanInstituteName) {
+      addToast('Please enter at least one: YouTube Channel URL or Institute Name.', 'error');
+      return;
+    }
+
+    if (!cleanAddress) {
+      addToast('Please enter your Address.', 'error');
+      return;
     }
 
     const token = localStorage.getItem('auth_token');
@@ -158,19 +177,24 @@ export function Registration() {
     }
 
     const channel_data: Record<string, any> = {};
-    channels.forEach((ch, idx) => {
-      const formattedHandle = ch.handle.trim().startsWith('@')
-        ? ch.handle.trim()
-        : `@${ch.handle.trim()}`;
+    nonEmptyChannels.forEach((ch, idx) => {
+      const raw = ch.rawUrl;
+      const normalizedUrl = raw.startsWith('@')
+        ? `https://www.youtube.com/${raw}`
+        : /^https?:\/\//i.test(raw)
+        ? raw
+        : `https://${raw}`;
       channel_data[`channel_${idx + 1}`] = {
-        name: ch.name.trim(),
-        handle: formattedHandle,
-        id: ch.channelId.trim(),
+        channel_url: normalizedUrl,
         subject: primarySubject || 'General'
       };
     });
 
-    const payload = { channel_data };
+    const payload = {
+      channel_data,
+      institute_name: cleanInstituteName || null,
+      address: cleanAddress
+    };
 
     setIsSubmitting(true);
     try {
@@ -372,26 +396,76 @@ export function Registration() {
                     <span className="font-bold text-slate-800">{user?.email}</span>
                   </div>
 
-                  {Object.entries(existingApp.channel_data || {}).map(([key, chData], idx) => (
-                    <div key={key} className="bg-white rounded-xl p-4 border border-blue-200/80 shadow-sm space-y-2 text-xs">
-                      <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-                        <span className="px-2 py-0.5 bg-blue-50 text-[#003fb1] font-bold text-[10px] rounded-md border border-blue-100 uppercase tracking-wider">
-                          Channel {idx + 1}
-                        </span>
-                        <span className="text-[11px] font-bold text-[#003fb1]">{chData.handle}</span>
-                      </div>
-                      <div className="grid grid-cols-2 gap-2 pt-1 text-[11px]">
-                        <div>
-                          <span className="text-slate-400 block text-[9px] uppercase font-bold">Name</span>
-                          <span className="font-semibold text-slate-800">{chData.name}</span>
-                        </div>
-                        <div>
-                          <span className="text-slate-400 block text-[9px] uppercase font-bold">Channel ID</span>
-                          <span className="font-mono text-slate-700 truncate block">{chData.id}</span>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
+                  {(() => {
+                    const submittedInstitute =
+                      existingApp.institute_name ||
+                      (typeof existingApp.channel_data?.institute_name === 'string'
+                        ? existingApp.channel_data.institute_name
+                        : null);
+                    const submittedAddress =
+                      existingApp.address ||
+                      (typeof existingApp.channel_data?.address === 'string'
+                        ? existingApp.channel_data.address
+                        : null);
+                    const channelEntries = Object.entries(existingApp.channel_data || {}).filter(
+                      ([, val]) =>
+                        typeof val === 'object' &&
+                        val !== null &&
+                        ('channel_url' in val || 'id' in val || 'handle' in val || 'name' in val)
+                    ) as [string, { name?: string; handle?: string; id?: string; channel_url?: string }][];
+
+                    return (
+                      <>
+                        {submittedInstitute && (
+                          <div className="bg-slate-50 rounded-xl p-3.5 border border-slate-200 flex justify-between items-center text-xs gap-4">
+                            <span className="text-slate-500 font-semibold uppercase tracking-wider text-[10px] shrink-0">Institute Name</span>
+                            <span className="font-bold text-slate-800 text-right">{submittedInstitute}</span>
+                          </div>
+                        )}
+
+                        {submittedAddress && (
+                          <div className="bg-slate-50 rounded-xl p-3.5 border border-slate-200 flex justify-between items-start text-xs gap-4">
+                            <span className="text-slate-500 font-semibold uppercase tracking-wider text-[10px] shrink-0 mt-0.5">Address</span>
+                            <span className="font-medium text-slate-800 text-right">{submittedAddress}</span>
+                          </div>
+                        )}
+
+                        {channelEntries.map(([key, chData], idx) => (
+                          <div key={key} className="bg-white rounded-xl p-4 border border-blue-200/80 shadow-sm space-y-2 text-xs">
+                            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+                              <span className="px-2 py-0.5 bg-blue-50 text-[#003fb1] font-bold text-[10px] rounded-md border border-blue-100 uppercase tracking-wider">
+                                Channel {idx + 1}
+                              </span>
+                              <div className="flex items-center gap-2">
+                                <span className="text-[11px] font-bold text-[#003fb1]">{chData.handle || '—'}</span>
+                                {chData.channel_url && (
+                                  <a
+                                    href={chData.channel_url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="text-slate-400 hover:text-[#003fb1] transition-colors"
+                                    title="Open YouTube Channel"
+                                  >
+                                    <ExternalLink className="w-3.5 h-3.5" />
+                                  </a>
+                                )}
+                              </div>
+                            </div>
+                            <div className="grid grid-cols-2 gap-2 pt-1 text-[11px]">
+                              <div>
+                                <span className="text-slate-400 block text-[9px] uppercase font-bold">Name</span>
+                                <span className="font-semibold text-slate-800">{chData.name || '—'}</span>
+                              </div>
+                              <div>
+                                <span className="text-slate-400 block text-[9px] uppercase font-bold">Channel ID</span>
+                                <span className="font-mono text-slate-700 truncate block">{chData.id || '—'}</span>
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </>
+                    );
+                  })()}
 
                   <div className="bg-amber-50/70 rounded-xl p-3 border border-amber-200/80 flex justify-between items-center text-xs">
                     <span className="text-slate-600 font-semibold uppercase tracking-wider text-[10px]">Review Timeline</span>
@@ -487,58 +561,29 @@ export function Registration() {
                             )}
                           </div>
 
-                          {/* Field 1: Channel Name */}
+                          {/* YouTube Channel URL */}
                           <div>
                             <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wide mb-1">
-                              Channel Name <span className="text-red-500">*</span>
+                              YouTube Channel URL{' '}
+                              {!instituteName.trim() ? (
+                                <span className="text-red-500">*</span>
+                              ) : (
+                                <span className="text-slate-400 text-[10px] font-normal normal-case">(Optional if Institute Name is filled)</span>
+                              )}
                             </label>
                             <div className="relative">
                               <input
-                                type="text"
-                                required
-                                value={ch.name}
-                                onChange={(e) => updateChannel(index, 'name', e.target.value)}
-                                placeholder="ExamSimula"
+                                type="url"
+                                value={ch.channelUrl}
+                                onChange={(e) => updateChannelUrl(index, e.target.value)}
+                                placeholder="https://www.youtube.com/@ExamSimula"
                                 className="w-full px-3.5 py-2.5 pl-10 bg-white border border-slate-300 rounded-xl text-sm text-slate-900 placeholder:text-slate-400 placeholder:font-normal focus:outline-none focus:ring-2 focus:ring-[#003fb1] focus:border-transparent transition-all shadow-sm"
                               />
-                              <UserIcon className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                              <Link2 className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
                             </div>
-                          </div>
-
-                          {/* Field 2: Channel Handle */}
-                          <div>
-                            <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wide mb-1">
-                              Channel Handle <span className="text-red-500">*</span>
-                            </label>
-                            <div className="relative">
-                              <input
-                                type="text"
-                                required
-                                value={ch.handle}
-                                onChange={(e) => updateChannel(index, 'handle', e.target.value)}
-                                placeholder="@ExamSimula"
-                                className="w-full px-3.5 py-2.5 pl-10 bg-white border border-slate-300 rounded-xl text-sm text-slate-900 placeholder:text-slate-400 placeholder:font-normal focus:outline-none focus:ring-2 focus:ring-[#003fb1] focus:border-transparent transition-all shadow-sm"
-                              />
-                              <AtSign className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-                            </div>
-                          </div>
-
-                          {/* Field 3: Channel ID */}
-                          <div>
-                            <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wide mb-1">
-                              Channel ID <span className="text-red-500">*</span>
-                            </label>
-                            <div className="relative">
-                              <input
-                                type="text"
-                                required
-                                value={ch.channelId}
-                                onChange={(e) => updateChannel(index, 'channelId', e.target.value)}
-                                placeholder="UCR%RvujFjasf6578QRkfI-jfw"
-                                className="w-full px-3.5 py-2.5 pl-10 bg-white border border-slate-300 rounded-xl text-sm font-mono text-slate-900 placeholder:text-slate-400 placeholder:font-normal focus:outline-none focus:ring-2 focus:ring-[#003fb1] focus:border-transparent transition-all shadow-sm"
-                              />
-                              <Hash className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-                            </div>
+                            <p className="text-[11px] text-slate-500 mt-1.5">
+                              We&apos;ll automatically fetch your Channel Name, Handle, and Channel ID from this URL.
+                            </p>
                           </div>
                         </motion.div>
                       ))}
@@ -554,6 +599,46 @@ export function Registration() {
                         <Plus className="w-4 h-4" />
                         + Add Another Channel
                       </button>
+                    </div>
+
+                    {/* Institute Name (Mandatory if no YouTube Channel URL is entered) */}
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 uppercase tracking-wide mb-1.5">
+                        Institute Name{' '}
+                        {!channels.some((c) => c.channelUrl.trim()) ? (
+                          <span className="text-red-500">*</span>
+                        ) : (
+                          <span className="text-slate-400 text-[10px] font-normal normal-case">(Optional if YouTube Channel URL is filled)</span>
+                        )}
+                      </label>
+                      <div className="relative">
+                        <input
+                          type="text"
+                          value={instituteName}
+                          onChange={(e) => setInstituteName(e.target.value)}
+                          placeholder="e.g. Apex Coaching Institute"
+                          className="w-full px-3.5 py-2.5 pl-10 bg-white border border-slate-300 rounded-xl text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#003fb1] focus:border-transparent transition-all shadow-sm"
+                        />
+                        <Building2 className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                      </div>
+                    </div>
+
+                    {/* Address (Always Mandatory) */}
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 uppercase tracking-wide mb-1.5">
+                        Address <span className="text-red-500">*</span>
+                      </label>
+                      <div className="relative">
+                        <textarea
+                          required
+                          rows={3}
+                          value={address}
+                          onChange={(e) => setAddress(e.target.value)}
+                          placeholder="Enter complete institute or residential address (Street, City, State, PIN Code)"
+                          className="w-full px-3.5 py-2.5 pl-10 bg-white border border-slate-300 rounded-xl text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#003fb1] focus:border-transparent transition-all shadow-sm resize-y"
+                        />
+                        <MapPin className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                      </div>
                     </div>
 
                     {/* Optional: Primary Subject Dropdown */}
