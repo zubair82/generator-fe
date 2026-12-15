@@ -5,6 +5,11 @@ import App from './App.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import './index.css';
 
+// index.html carries the public teacher title for link previews; keep the admin tab distinct.
+if (window.location.hostname.startsWith('admin')) {
+  document.title = 'ExamSimula - Admin Portal';
+}
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ErrorBoundary>

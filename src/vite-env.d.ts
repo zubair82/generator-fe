@@ -2,6 +2,7 @@
 
 interface ImportMetaEnv {
   readonly VITE_PDF_FILE_PATH: string
+  readonly VITE_TEACHER_WHATSAPP_NUMBER?: string
 }
 
 interface ImportMeta {
