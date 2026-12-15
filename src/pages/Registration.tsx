@@ -261,15 +261,15 @@ export function Registration() {
 
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/10 backdrop-blur-md border border-white/20 text-xs font-semibold text-blue-100 mb-6">
             <Sparkles className="w-3.5 h-3.5 text-blue-200" />
-            Empowering YouTube Educators
+            For YouTube educators and coaching institutes
           </div>
 
           <h1 className="text-3xl lg:text-4xl font-extrabold tracking-tight text-white leading-tight mb-4">
-            Monetize your audience with <span className="text-blue-200 underline decoration-blue-300/40 underline-offset-4">70% revenue splits</span>.
+            Your test series. Your brand. <span className="text-blue-200">Your price.</span>
           </h1>
 
           <p className="text-blue-100 text-base leading-relaxed max-w-lg mb-10">
-            Turn offline resources into automated online revenue. Distribute official test papers, conduct proctored mock exams, and deliver deep student analytics.
+            Upload a question paper PDF and get a real CBT mock-test series for your JEE, NEET, CUET, SSC or Railway students. We handle hosting, payments and instant student access.
           </p>
 
           {/* Value Proposition Cards */}
@@ -279,9 +279,9 @@ export function Registration() {
                 <DollarSign className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="font-bold text-white text-sm">Industry-Leading 70% Revenue Share</h3>
+                <h3 className="font-bold text-white text-sm">You keep 70%</h3>
                 <p className="text-xs text-blue-100/90 mt-0.5 leading-normal">
-                  Receive automated UPI & Razorpay payouts for every test paper and subscription enrolled under your educator code.
+                  Every time a student buys through your link, 70% is yours. Paid to your bank or UPI between the 1st and 5th of every month.
                 </p>
               </div>
             </div>
@@ -291,9 +291,9 @@ export function Registration() {
                 <Zap className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="font-bold text-white text-sm">Zero-Setup Test Creation</h3>
+                <h3 className="font-bold text-white text-sm">PDF in, CBT test out</h3>
                 <p className="text-xs text-blue-100/90 mt-0.5 leading-normal">
-                  Turn your offline resources into online revenue. Simply upload your PDF question papers and answer keys. ExamSimula automatically maps them into a professional, timed exam interface ready for your students to purchase.
+                  Our AI turns your question paper into a timed CBT test in minutes. You review it, set your price and publish under your own name.
                 </p>
               </div>
             </div>
@@ -303,9 +303,9 @@ export function Registration() {
                 <TrendingUp className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="font-bold text-white text-sm">Real-Time Student Performance Analytics</h3>
+                <h3 className="font-bold text-white text-sm">Clear results for your students</h3>
                 <p className="text-xs text-blue-100/90 mt-0.5 leading-normal">
-                  Access deep student percentile rankings, chapter heatmaps, and question difficulty telemetry seamlessly.
+                  Proctored tests with instant results, rank percentile, chapter-level analysis and detailed solutions.
                 </p>
               </div>
             </div>
@@ -695,7 +695,7 @@ export function Registration() {
                       Create your Teacher Account
                     </h3>
                     <p className="text-sm text-slate-500 mt-1">
-                      Join the ExamSimula creator network.
+                      Free to join. No monthly fee.
                     </p>
                   </div>
 

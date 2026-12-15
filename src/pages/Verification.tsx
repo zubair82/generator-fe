@@ -16,6 +16,7 @@ export function Verification() {
 
   const [question, setQuestion] = useState<any>(null);
   const [totalQuestions, setTotalQuestions] = useState<number | null>(null);
+  const [pdfFilename, setPdfFilename] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [zoomLevel, setZoomLevel] = useState(100);
 
@@ -59,6 +60,7 @@ export function Verification() {
         if (data.success && data.question) {
           const q = normalizeQuestion(data.question);
           setQuestion(q);
+          setPdfFilename(data.pdf_filename || null);
           if (data.total_questions !== undefined) {
             setTotalQuestions(data.total_questions);
           }
@@ -104,6 +106,7 @@ export function Verification() {
         if (data.success && data.question) {
           const q = normalizeQuestion(data.question);
           setQuestion(q);
+          setPdfFilename(data.pdf_filename || null);
           if (data.total_questions !== undefined) {
             setTotalQuestions(data.total_questions);
           }
@@ -137,6 +140,7 @@ export function Verification() {
         if (data.success && data.question) {
           const q = normalizeQuestion(data.question);
           setQuestion(q);
+          setPdfFilename(data.pdf_filename || null);
           if (data.total_questions !== undefined) {
             setTotalQuestions(data.total_questions);
           }
@@ -329,10 +333,10 @@ export function Verification() {
           </div>
           <div className="w-full h-full pt-16 pb-4 px-4 flex justify-center items-center">
             <iframe
-              src={`${import.meta.env.VITE_API_URL}/api/pdf/${encodeURIComponent(paperName)}.pdf#zoom=${zoomLevel}&navpanes=0&toolbar=0`}
+              src={`${import.meta.env.VITE_API_URL}/api/pdf/${encodeURIComponent(pdfFilename || `${paperName}.pdf`)}#zoom=${zoomLevel}&navpanes=0&toolbar=0`}
               className="w-full h-full bg-white rounded-xl shadow-sm border border-slate-300"
               title="Source PDF"
-              onError={() => addToast(`PDF not found: ${paperName}.pdf`, 'error')}
+              onError={() => addToast(`PDF not found: ${pdfFilename || `${paperName}.pdf`}`, 'error')}
             />
           </div>
         </div>

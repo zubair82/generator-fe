@@ -8,6 +8,7 @@ import { AppProvider } from './contexts/AppContext';
 import { MainLayout } from './components/layout/MainLayout';
 
 // Pages
+import { Landing } from './pages/Landing';
 import { Login } from './pages/Login';
 import { Dashboard } from './pages/Dashboard';
 import { Papers } from './pages/Papers';
@@ -31,13 +32,13 @@ function App() {
         <AppProvider>
           <Routes>
             {/* Standalone full-screen routes */}
+            <Route path="/" element={<Landing />} />
             <Route path="/login" element={<Login />} />
             <Route path="/registration" element={<Registration />} />
             <Route path="/application" element={<Navigate to="/registration" replace />} />
 
             {/* Protected routes wrapped in MainLayout */}
             <Route element={<MainLayout />}>
-              <Route path="/" element={<Navigate to="/dashboard" replace />} />
               <Route path="/dashboard" element={<Dashboard />} />
               <Route path="/teachers" element={<Teachers />} />
               <Route path="/admin/teachers" element={<Navigate to="/teachers" replace />} />
