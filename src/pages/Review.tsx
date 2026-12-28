@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { ArrowLeft, PlusCircle, Eye, Pencil } from 'lucide-react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { ArrowLeft, PlusCircle, Eye, Pencil, Check } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useUI } from '../contexts/UIContext';
 import { LivePreview } from '../components/math/LivePreview';
@@ -7,6 +7,60 @@ import { MultilineMathField } from '../components/math/MultilineMathField';
 import { MathToolbar } from '../components/common/MathToolbar';
 import { smartFormatMath, normalizeQuestion } from '../utils/mathFormatters';
 import { EXAM_CODES, getSubjectOptionsWithFallback } from '../constants/examConfig';
+
+const API_URL = import.meta.env.VITE_API_URL;
+const REVIEW_STATES = 'Reviewed,Sandbox-Verified,Sandbox-Skipped';
+
+/** How many questions to keep loaded ahead of the one on screen. */
+const PRELOAD_AHEAD = 3;
+const SAVE_ATTEMPTS = 3;
+
+const authHeader = () => ({ Authorization: `Bearer ${localStorage.getItem('auth_token')}` });
+
+/** GET a variant endpoint. Resolves to the normalised question, or null when there is none (404). */
+async function fetchVariantFrom(url: string): Promise<any | null> {
+  const response = await fetch(url, { headers: authHeader() });
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error(`Request failed with status ${response.status}`);
+  const data = await response.json();
+  return data.question ? normalizeQuestion(data.question) : null;
+}
+
+interface SaveJob {
+  questionId: number;
+  questionNo: number;
+  payload: Record<string, unknown>;
+}
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** PUT one variant, retrying network errors and server errors. Returns an error message, or null on success. */
+async function saveVariant(job: SaveJob): Promise<string | null> {
+  let lastError = 'Could not reach the server';
+  for (let attempt = 1; attempt <= SAVE_ATTEMPTS; attempt++) {
+    try {
+      const res = await fetch(`${API_URL}/api/production-questions/${job.questionId}`, {
+        method: 'PUT',
+        headers: { ...authHeader(), 'Content-Type': 'application/json' },
+        body: JSON.stringify(job.payload),
+      });
+      if (res.ok) return null;
+      const errorData = await res.json().catch(() => ({}));
+      lastError =
+        typeof errorData.detail === 'string'
+          ? errorData.detail
+          : errorData.detail
+            ? JSON.stringify(errorData.detail)
+            : `Server error ${res.status}`;
+      // A rejected request (4xx) fails the same way every time.
+      if (res.status < 500) return lastError;
+    } catch {
+      lastError = 'Could not reach the server';
+    }
+    if (attempt < SAVE_ATTEMPTS) await wait(1000 * 2 ** (attempt - 1));
+  }
+  return lastError;
+}
 
 export function Review() {
   const navigate = useNavigate();
@@ -68,12 +122,8 @@ export function Review() {
     }
   };
 
-  const processLoadedQuestion = (prodData: any) => {
-    let pQ = prodData.question;
-    pQ = normalizeQuestion(pQ);
-
-    setTotalQuestions(prodData.total_questions || 0);
-
+  /** Shows one question in the editor. `pQ` is already normalised. */
+  const showQuestion = (pQ: any) => {
     setCurrentQNo(pQ.question_no);
     setQuestionId(pQ.question_id);
     setSubject(pQ.subject || 'Mathematics');
@@ -102,17 +152,134 @@ export function Review() {
     setOptionD(opts['D'] ?? '');
   };
 
+  // Questions loaded ahead of time, held in memory for this page, so moving on never
+  // waits for the server. Keyed by what was asked for ("no:5", "to-review-after:5").
+  const cacheRef = useRef(new Map<string, Promise<any | null>>());
+  // Questions approved on this page, whether or not their save has finished.
+  const approvedNosRef = useRef(new Set<number>());
+
+  const remember = useCallback((q: any) => {
+    if (q?.question_no) cacheRef.current.set(`no:${q.question_no}`, Promise.resolve(q));
+  }, []);
+
+  const loadVariant = useCallback((key: string, url: string) => {
+    const cache = cacheRef.current;
+    let pending = cache.get(key);
+    if (!pending) {
+      const request: Promise<any | null> = fetchVariantFrom(url);
+      pending = request;
+      request.then(
+        (q) => {
+          // Also file it under its number, so Next and Previous find it too.
+          if (q?.question_no && !cache.has(`no:${q.question_no}`)) remember(q);
+        },
+        () => {
+          // Failed loads are tried again next time instead of being cached.
+          if (cache.get(key) === request) cache.delete(key);
+        }
+      );
+      cache.set(key, request);
+    }
+    return pending;
+  }, [remember]);
+
+  const variantByNo = useCallback(
+    (no: number) =>
+      loadVariant(
+        `no:${no}`,
+        `${API_URL}/api/production-question?paper_name=${encodeURIComponent(paper)}&question_no=${no}&include_meta=false`
+      ),
+    [loadVariant, paper]
+  );
+
+  const nextToReviewAfter = useCallback(
+    (no: number) =>
+      loadVariant(
+        `to-review-after:${no}`,
+        `${API_URL}/api/production-questions/by-state?paper_name=${encodeURIComponent(paper)}&state=${REVIEW_STATES}&after_question_no=${no}&include_meta=false`
+      ),
+    [loadVariant, paper]
+  );
+
+  /** The next question after `no` that still needs review, skipping ones approved on this page. */
+  const resolveNextToReview = useCallback(
+    async (no: number) => {
+      let candidate = await nextToReviewAfter(no);
+      // The server may not know yet about approvals still saving in the background.
+      for (let hops = 0; candidate && approvedNosRef.current.has(candidate.question_no) && hops < 50; hops++) {
+        candidate = await nextToReviewAfter(candidate.question_no);
+      }
+      return candidate;
+    },
+    [nextToReviewAfter]
+  );
+
+  // ---- Background saves ------------------------------------------------------------
+  // Saves go one at a time, in the order they were approved: the database takes one
+  // write at a time anyway, and parallel saves only collide.
+  const saveTailRef = useRef<Promise<void>>(Promise.resolve());
+  // Whether each question's latest save succeeded.
+  const saveOkRef = useRef(new Map<number, boolean>());
+  const [pendingSaves, setPendingSaves] = useState(0);
+  const [failedSaves, setFailedSaves] = useState<SaveJob[]>([]);
+  const [savedCount, setSavedCount] = useState(0);
+
+  const enqueueSave = useCallback(
+    (job: SaveJob) => {
+      setPendingSaves((count) => count + 1);
+      setFailedSaves((failed) => failed.filter((f) => f.questionId !== job.questionId));
+      saveTailRef.current = saveTailRef.current
+        .then(() => saveVariant(job))
+        .then((error) => {
+          saveOkRef.current.set(job.questionId, !error);
+          if (error) {
+            setFailedSaves((failed) => [...failed.filter((f) => f.questionId !== job.questionId), job]);
+            addToast(`Question ${job.questionNo} was not saved: ${error}`, 'error');
+          } else {
+            setSavedCount((count) => count + 1);
+          }
+        })
+        .catch(() => {
+          saveOkRef.current.set(job.questionId, false);
+        })
+        .finally(() => setPendingSaves((count) => count - 1));
+    },
+    [addToast]
+  );
+
+  /** Waits for every background save, including ones queued meanwhile. True if all are saved. */
+  const waitForSaves = useCallback(async () => {
+    for (;;) {
+      const tail = saveTailRef.current;
+      await tail;
+      if (tail === saveTailRef.current) return [...saveOkRef.current.values()].every(Boolean);
+    }
+  }, []);
+
+  const retryFailedSaves = () => failedSaves.forEach(enqueueSave);
+
+  // Closing the tab would lose approvals that are not saved yet.
+  const hasUnsavedWork = pendingSaves > 0 || failedSaves.length > 0;
+  useEffect(() => {
+    if (!hasUnsavedWork) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [hasUnsavedWork]);
+
+  // ---- Loading ---------------------------------------------------------------------
   const fetchingRef = useRef(false);
 
-  const loadNextQuestion = async () => {
+  /** First question still to review, with the paper's total. Leaves the page when none is left. */
+  const loadFirstToReview = async () => {
     if (fetchingRef.current) return;
     fetchingRef.current = true;
     setLoading(true);
     try {
-      const token = localStorage.getItem('auth_token');
-      const headers = { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' };
-
-      const prodRes = await fetch(`${import.meta.env.VITE_API_URL}/api/production-questions/by-state?paper_name=${encodeURIComponent(paper)}&state=Reviewed,Sandbox-Verified,Sandbox-Skipped`, { headers });
+      const prodRes = await fetch(`${API_URL}/api/production-questions/by-state?paper_name=${encodeURIComponent(paper)}&state=${REVIEW_STATES}`, { headers: authHeader() });
 
       if (prodRes.status === 404) {
         addToast('No more questions to review for this paper.', 'success');
@@ -122,8 +289,10 @@ export function Review() {
       if (!prodRes.ok) throw new Error('Failed to fetch next production question');
 
       const prodData = await prodRes.json();
-      processLoadedQuestion(prodData);
-
+      const q = normalizeQuestion(prodData.question);
+      remember(q);
+      setTotalQuestions(prodData.total_questions || 0);
+      showQuestion(q);
     } catch (err) {
       console.error(err);
       addToast('Error loading review data', 'error');
@@ -133,22 +302,39 @@ export function Review() {
     }
   };
 
+  // While the teacher reviews this question, load the next few by number and the
+  // next few that still need review.
+  useEffect(() => {
+    if (!currentQNo) return;
+    let cancelled = false;
+    const ignoreFailure = () => {};
+    for (let no = currentQNo + 1; no <= currentQNo + PRELOAD_AHEAD; no++) {
+      if (totalQuestions && no > totalQuestions) break;
+      variantByNo(no).catch(ignoreFailure);
+    }
+    (async () => {
+      let from = currentQNo;
+      for (let i = 0; i < PRELOAD_AHEAD && !cancelled; i++) {
+        const next = await nextToReviewAfter(from).catch(() => null);
+        if (!next) break;
+        from = next.question_no;
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [currentQNo, totalQuestions, variantByNo, nextToReviewAfter]);
+
+  // The paper's total comes from the first load; navigation only swaps the question.
   const loadQuestionByNo = async (qNo: number) => {
     setLoading(true);
     try {
-      const token = localStorage.getItem('auth_token');
-      const headers = { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' };
-
-      const res = await fetch(`${import.meta.env.VITE_API_URL}/api/production-question?paper_name=${encodeURIComponent(paper)}&question_no=${qNo}`, { headers });
-
-      if (!res.ok) {
+      const q = await variantByNo(qNo);
+      if (q) {
+        showQuestion(q);
+      } else {
         addToast(`Could not load question ${qNo}`, 'error');
-        return;
       }
-
-      const prodData = await res.json();
-      processLoadedQuestion(prodData);
-
     } catch (err) {
       console.error(err);
       addToast('Error loading review data', 'error');
@@ -234,10 +420,13 @@ export function Review() {
   };
 
   useEffect(() => {
+    cacheRef.current.clear();
+    approvedNosRef.current.clear();
     if (paper) {
-      loadNextQuestion();
+      loadFirstToReview();
       fetchPaperMetadata();
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [paper]);
 
   const handleImagePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
@@ -281,43 +470,63 @@ export function Review() {
 
 
   const handleFinalize = async () => {
-    if (questionId === null) return;
+    if (questionId === null || currentQNo === null) return;
 
-    setLoading(true);
-    try {
-      const token = localStorage.getItem('auth_token');
-      const headers = { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' };
+    const parsedEstimatedTime = estimatedTime.trim() !== '' && !isNaN(Number(estimatedTime)) ? parseInt(estimatedTime, 10) : null;
+    const options = { "A": optionA, "B": optionB, "C": optionC, "D": optionD };
+    const approvedNo = currentQNo;
 
-      const parsedEstimatedTime = estimatedTime.trim() !== '' && !isNaN(Number(estimatedTime)) ? parseInt(estimatedTime, 10) : null;
-
-      const payload = {
+    // Save in the background; the teacher moves on straight away.
+    enqueueSave({
+      questionId,
+      questionNo: approvedNo,
+      payload: {
         state: 'Completed',
         question_latex: questionText,
-        options: { "A": optionA, "B": optionB, "C": optionC, "D": optionD },
+        options,
         answer: answer,
         explanation: explanation,
         diagrams: diagrams,
         subject: subject,
         tag: tag,
         estimated_time_seconds: parsedEstimatedTime
-      };
-
-      const res = await fetch(`${import.meta.env.VITE_API_URL}/api/production-questions/${questionId}`, {
-        method: 'PUT',
-        headers,
-        body: JSON.stringify(payload)
-      });
-
-      if (!res.ok) {
-        const errorText = await res.text();
-        throw new Error(`Failed to update question: ${errorText}`);
       }
+    });
+    approvedNosRef.current.add(approvedNo);
+    // Going back to it shows the edited version, not the one loaded before.
+    remember({
+      question_id: questionId,
+      question_no: approvedNo,
+      state: 'Completed',
+      exam_code: examCode,
+      question_type: questionType,
+      question_latex: questionText,
+      options,
+      answer,
+      _correctOption: correctOption,
+      explanation,
+      diagrams,
+      subject,
+      tag,
+      estimated_time_seconds: parsedEstimatedTime,
+    });
 
-      addToast('Question updated successfully!', 'success');
-      loadNextQuestion();
-    } catch (err: any) {
-      console.error(err);
-      addToast(err.message || 'Error updating question', 'error');
+    setLoading(true);
+    try {
+      const next = await resolveNextToReview(approvedNo).catch(() => null);
+      if (next) {
+        showQuestion(next);
+        return;
+      }
+      // Nothing left after this one: once every approval is saved, ask the server for
+      // the first question still to review. It leaves the page when there is none.
+      const allSaved = await waitForSaves();
+      if (!allSaved) {
+        addToast('Some questions are not saved. Retry them before leaving this page.', 'error');
+        return;
+      }
+      await loadFirstToReview();
+    } finally {
       setLoading(false);
     }
   };
@@ -343,7 +552,30 @@ export function Review() {
           </div>
         </div>
 
-        <div className="flex gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <div role="status" aria-live="polite" className="text-xs font-semibold whitespace-nowrap mr-2">
+            {failedSaves.length > 0 ? (
+              <span className="flex items-center gap-2 text-rose-600 dark:text-rose-400">
+                {failedSaves.length} not saved
+                <button
+                  onClick={retryFailedSaves}
+                  className="px-2.5 py-1 rounded-md border border-rose-200 dark:border-rose-800 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                >
+                  Retry
+                </button>
+              </span>
+            ) : pendingSaves > 0 ? (
+              <span className="flex items-center gap-2 text-slate-500 dark:text-slate-400">
+                <span className="w-3.5 h-3.5 border-2 border-[#003fb1] dark:border-blue-500 border-t-transparent rounded-full animate-spin"></span>
+                Saving {pendingSaves}…
+              </span>
+            ) : savedCount > 0 ? (
+              <span className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
+                <Check className="w-3.5 h-3.5" />
+                All changes saved
+              </span>
+            ) : null}
+          </div>
           <button
             className="flex items-center justify-center bg-white dark:bg-[#252b3b] border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 px-4 py-2.5 rounded-lg text-sm font-semibold transition-all shadow-sm disabled:opacity-50"
             onClick={() => {
@@ -369,12 +601,21 @@ export function Review() {
             onClick={handleFinalize}
             disabled={loading}
           >
-            {loading ? 'Processing...' : 'Approve'}
+            Approve
           </button>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="relative grid grid-cols-1 lg:grid-cols-3 gap-6">
+        {loading && currentQNo !== null && (
+          <div
+            role="status"
+            className="absolute inset-0 z-10 flex justify-center pt-24 rounded-xl bg-[#faf8ff]/60 dark:bg-[#1a1e29]/60"
+          >
+            <div className="w-7 h-7 border-4 border-[#003fb1] dark:border-blue-500 border-t-transparent rounded-full animate-spin"></div>
+            <span className="sr-only">Loading question</span>
+          </div>
+        )}
         <div className="lg:col-span-2 space-y-4 lg:h-[calc(100vh-160px)] overflow-y-auto pr-1">
           <div className="flex justify-between items-center mb-4">
             <div className="flex items-center gap-2.5">
