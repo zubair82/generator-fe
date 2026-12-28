@@ -9,6 +9,59 @@ import { getSubjectOptionsWithFallback } from '../constants/examConfig';
 import { MultilineMathField } from '../components/math/MultilineMathField';
 import { LivePreview } from '../components/math/LivePreview';
 
+const API_URL = import.meta.env.VITE_API_URL;
+
+/** How many questions to keep loaded ahead of the one on screen. */
+const PRELOAD_AHEAD = 3;
+const SAVE_ATTEMPTS = 3;
+
+const authHeader = () => ({ Authorization: `Bearer ${localStorage.getItem('auth_token')}` });
+
+/** GET a question endpoint. Resolves to the normalised question, or null when there is none (404). */
+async function fetchQuestionFrom(url: string): Promise<any | null> {
+  const response = await fetch(url, { headers: authHeader() });
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error(`Request failed with status ${response.status}`);
+  const data = await response.json();
+  return data.success && data.question ? normalizeQuestion(data.question) : null;
+}
+
+interface SaveJob {
+  questionId: number;
+  questionNo: number;
+  payload: Record<string, unknown>;
+}
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** PUT one question, retrying network errors and server errors. Returns an error message, or null on success. */
+async function saveQuestion(job: SaveJob): Promise<string | null> {
+  let lastError = 'Could not reach the server';
+  for (let attempt = 1; attempt <= SAVE_ATTEMPTS; attempt++) {
+    try {
+      const res = await fetch(`${API_URL}/api/update-question/${job.questionId}`, {
+        method: 'PUT',
+        headers: { ...authHeader(), 'Content-Type': 'application/json' },
+        body: JSON.stringify(job.payload),
+      });
+      if (res.ok) return null;
+      const errorData = await res.json().catch(() => ({}));
+      lastError =
+        typeof errorData.detail === 'string'
+          ? errorData.detail
+          : errorData.detail
+            ? JSON.stringify(errorData.detail)
+            : `Server error ${res.status}`;
+      // A rejected request (4xx) fails the same way every time.
+      if (res.status < 500) return lastError;
+    } catch {
+      lastError = 'Could not reach the server';
+    }
+    if (attempt < SAVE_ATTEMPTS) await wait(1000 * 2 ** (attempt - 1));
+  }
+  return lastError;
+}
+
 export function Verification() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -45,20 +98,139 @@ export function Verification() {
 
   const fetchingRef = useRef(false);
 
+  // Questions loaded ahead of time, held in memory for this page, so moving on never
+  // waits for the server. Keyed by what was asked for ("no:5", "unverified-after:5").
+  const cacheRef = useRef(new Map<string, Promise<any | null>>());
+  // Questions approved on this page, whether or not their save has finished.
+  const approvedNosRef = useRef(new Set<number>());
+
+  const remember = useCallback((q: any) => {
+    if (q?.question_no) cacheRef.current.set(`no:${q.question_no}`, Promise.resolve(q));
+  }, []);
+
+  const loadQuestion = useCallback((key: string, url: string) => {
+    const cache = cacheRef.current;
+    let pending = cache.get(key);
+    if (!pending) {
+      const request: Promise<any | null> = fetchQuestionFrom(url);
+      pending = request;
+      request.then(
+        (q) => {
+          // Also file it under its number, so Next and Previous find it too.
+          if (q?.question_no && !cache.has(`no:${q.question_no}`)) remember(q);
+        },
+        () => {
+          // Failed loads are tried again next time instead of being cached.
+          if (cache.get(key) === request) cache.delete(key);
+        }
+      );
+      cache.set(key, request);
+    }
+    return pending;
+  }, [remember]);
+
+  const questionByNo = useCallback(
+    (no: number) =>
+      loadQuestion(
+        `no:${no}`,
+        `${API_URL}/api/question-by-no?paper_name=${encodeURIComponent(paperName)}&question_no=${no}&include_meta=false`
+      ),
+    [loadQuestion, paperName]
+  );
+
+  const nextUnverifiedAfter = useCallback(
+    (no: number) =>
+      loadQuestion(
+        `unverified-after:${no}`,
+        `${API_URL}/api/questions?paper_name=${encodeURIComponent(paperName)}&state=${encodeURIComponent(paperState)}&after_question_no=${no}&include_meta=false`
+      ),
+    [loadQuestion, paperName, paperState]
+  );
+
+  /** The next question after `no` that still needs review, skipping ones approved on this page. */
+  const resolveNextToReview = useCallback(
+    async (no: number) => {
+      let candidate = await nextUnverifiedAfter(no);
+      // The server may not know yet about approvals still saving in the background.
+      for (let hops = 0; candidate && approvedNosRef.current.has(candidate.question_no) && hops < 50; hops++) {
+        candidate = await nextUnverifiedAfter(candidate.question_no);
+      }
+      return candidate;
+    },
+    [nextUnverifiedAfter]
+  );
+
+  // ---- Background saves ------------------------------------------------------------
+  // Saves go one at a time, in the order they were approved: the database takes one
+  // write at a time anyway, and parallel saves only collide.
+  const saveTailRef = useRef<Promise<void>>(Promise.resolve());
+  // Whether each question's latest save succeeded.
+  const saveOkRef = useRef(new Map<number, boolean>());
+  const [pendingSaves, setPendingSaves] = useState(0);
+  const [failedSaves, setFailedSaves] = useState<SaveJob[]>([]);
+  const [savedCount, setSavedCount] = useState(0);
+
+  const enqueueSave = useCallback(
+    (job: SaveJob) => {
+      setPendingSaves((count) => count + 1);
+      setFailedSaves((failed) => failed.filter((f) => f.questionId !== job.questionId));
+      saveTailRef.current = saveTailRef.current
+        .then(() => saveQuestion(job))
+        .then((error) => {
+          saveOkRef.current.set(job.questionId, !error);
+          if (error) {
+            setFailedSaves((failed) => [...failed.filter((f) => f.questionId !== job.questionId), job]);
+            addToast(`Question ${job.questionNo} was not saved: ${error}`, 'error');
+          } else {
+            setSavedCount((count) => count + 1);
+          }
+        })
+        .catch(() => {
+          saveOkRef.current.set(job.questionId, false);
+        })
+        .finally(() => setPendingSaves((count) => count - 1));
+    },
+    [addToast]
+  );
+
+  /** Waits for every background save, including ones queued meanwhile. True if all are saved. */
+  const waitForSaves = useCallback(async () => {
+    for (;;) {
+      const tail = saveTailRef.current;
+      await tail;
+      if (tail === saveTailRef.current) return [...saveOkRef.current.values()].every(Boolean);
+    }
+  }, []);
+
+  const retryFailedSaves = () => failedSaves.forEach(enqueueSave);
+
+  // Closing the tab would lose approvals that are not saved yet.
+  const hasUnsavedWork = pendingSaves > 0 || failedSaves.length > 0;
+  useEffect(() => {
+    if (!hasUnsavedWork) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [hasUnsavedWork]);
+
+  // ---- Loading ---------------------------------------------------------------------
   const fetchQuestion = useCallback(async () => {
     if (fetchingRef.current) return;
     fetchingRef.current = true;
     try {
       setLoading(true);
-      const token = localStorage.getItem('auth_token');
-      const response = await fetch(`${import.meta.env.VITE_API_URL}/api/questions?paper_name=${encodeURIComponent(paperName)}&state=${encodeURIComponent(paperState)}`, {
-        headers: { 'Authorization': `Bearer ${token}` }
+      const response = await fetch(`${API_URL}/api/questions?paper_name=${encodeURIComponent(paperName)}&state=${encodeURIComponent(paperState)}`, {
+        headers: authHeader()
       });
 
       if (response.ok) {
         const data = await response.json();
         if (data.success && data.question) {
           const q = normalizeQuestion(data.question);
+          remember(q);
           setQuestion(q);
           setPdfFilename(data.pdf_filename || null);
           if (data.total_questions !== undefined) {
@@ -83,78 +255,80 @@ export function Verification() {
       setLoading(false);
       fetchingRef.current = false;
     }
-  }, [paperName, paperState, addToast]);
+  }, [paperName, paperState, addToast, navigate, remember]);
 
   useEffect(() => {
+    cacheRef.current.clear();
+    approvedNosRef.current.clear();
     if (paperName) fetchQuestion();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [paperName]);
 
-  const handlePrevious = async () => {
-    if (!question || !question.question_id || question.question_no === 1) return;
+  // While the teacher reviews this question, load the next few by number and the
+  // next few that still need review.
+  const currentNo: number | undefined = question?.question_no;
+  useEffect(() => {
+    if (!currentNo) return;
+    let cancelled = false;
+    const ignoreFailure = () => {};
+    for (let no = currentNo + 1; no <= currentNo + PRELOAD_AHEAD; no++) {
+      if (totalQuestions !== null && no > totalQuestions) break;
+      questionByNo(no).catch(ignoreFailure);
+    }
+    (async () => {
+      let from = currentNo;
+      for (let i = 0; i < PRELOAD_AHEAD && !cancelled; i++) {
+        const next = await nextUnverifiedAfter(from).catch(() => null);
+        if (!next) break;
+        from = next.question_no;
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [currentNo, totalQuestions, questionByNo, nextUnverifiedAfter]);
 
+  // Paper metadata (total, PDF) comes from the first load; navigation only swaps the question.
+  const goToQuestion = async (no: number) => {
+    if (no < 1 || (totalQuestions !== null && no > totalQuestions)) return;
+    setLoading(true);
     try {
-      setLoading(true);
-      const token = localStorage.getItem('auth_token');
-      const prevQuestionId = question.question_id - 1;
-      const response = await fetch(`${import.meta.env.VITE_API_URL}/api/questions/${prevQuestionId}`, {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-
-      if (response.ok) {
-        const data = await response.json();
-        if (data.success && data.question) {
-          const q = normalizeQuestion(data.question);
-          setQuestion(q);
-          setPdfFilename(data.pdf_filename || null);
-          if (data.total_questions !== undefined) {
-            setTotalQuestions(data.total_questions);
-          }
-        } else {
-          addToast('Could not load previous question', 'error');
-        }
+      const q = await questionByNo(no);
+      if (q) {
+        setQuestion(q);
       } else {
-        addToast('Failed to fetch previous question', 'error');
+        addToast(`Could not load question ${no}`, 'error');
       }
     } catch (err) {
-      console.error('Failed to fetch previous question:', err);
+      console.error(`Failed to fetch question ${no}:`, err);
       addToast('Error connecting to server', 'error');
     } finally {
       setLoading(false);
     }
   };
 
-  const handleNext = async () => {
-    if (!question || !question.question_id || (totalQuestions && question.question_no === totalQuestions)) return;
+  const handlePrevious = () => {
+    if (question?.question_no) goToQuestion(question.question_no - 1);
+  };
 
+  const handleNext = () => {
+    if (question?.question_no) goToQuestion(question.question_no + 1);
+  };
+
+  const moveToProduction = async (qType: string) => {
     try {
-      setLoading(true);
-      const token = localStorage.getItem('auth_token');
-      const nextQuestionId = question.question_id + 1;
-      const response = await fetch(`${import.meta.env.VITE_API_URL}/api/questions/${nextQuestionId}`, {
-        headers: { 'Authorization': `Bearer ${token}` }
+      const moveRes = await fetch(`${API_URL}/api/move-to-production/${encodeURIComponent(paperName)}?type=${encodeURIComponent(qType)}`, {
+        method: 'POST',
+        headers: authHeader()
       });
-
-      if (response.ok) {
-        const data = await response.json();
-        if (data.success && data.question) {
-          const q = normalizeQuestion(data.question);
-          setQuestion(q);
-          setPdfFilename(data.pdf_filename || null);
-          if (data.total_questions !== undefined) {
-            setTotalQuestions(data.total_questions);
-          }
-        } else {
-          addToast('Could not load next question', 'error');
-        }
+      if (moveRes.ok) {
+        addToast('Paper moved to production!', 'success');
       } else {
-        addToast('Failed to fetch next question', 'error');
+        addToast('Failed to move paper to production', 'error');
       }
-    } catch (err) {
-      console.error('Failed to fetch next question:', err);
-      addToast('Error connecting to server', 'error');
-    } finally {
-      setLoading(false);
+    } catch (e) {
+      console.error(e);
+      addToast('Failed to move paper to production', 'error');
     }
   };
 
@@ -166,73 +340,59 @@ export function Verification() {
 
     if (!question.subject || question.subject.trim() === '') {
       addToast('Please select a subject before approving', 'error');
-      setLoading(false);
       return;
     }
 
-    try {
-      setLoading(true);
-      const token = localStorage.getItem('auth_token');
+    const approved = question;
+    const payloadOptions = approved.options ? Object.keys(approved.options).map(k => ({
+      option_id: k,
+      text: approved.options[k],
+      latex: approved.options[k]
+    })) : [];
 
-      const payloadOptions = question.options ? Object.keys(question.options).map(k => ({
-        option_id: k,
-        text: question.options[k],
-        latex: question.options[k]
-      })) : [];
-
-      const payload = {
-        question_latex: question.question_latex,
+    // Save in the background; the teacher moves on straight away.
+    enqueueSave({
+      questionId: approved.question_id,
+      questionNo: approved.question_no,
+      payload: {
+        question_latex: approved.question_latex,
         options: payloadOptions,
-        answer: question.answer,
-        explanation: question.explanation,
-        diagrams: question.diagrams ? [question.diagrams] : [],
-        subject: question.subject,
-        tag: question.tag || '',
+        answer: approved.answer,
+        explanation: approved.explanation,
+        diagrams: approved.diagrams ? [approved.diagrams] : [],
+        subject: approved.subject,
+        tag: approved.tag || '',
         state: 'Manual-Verified'
-      };
-
-      const res = await fetch(`${import.meta.env.VITE_API_URL}/api/update-question/${question.question_id}`, {
-        method: 'PUT',
-        headers: {
-          'Authorization': `Bearer ${token}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify(payload)
-      });
-
-      if (res.ok) {
-        addToast('Question verified!', 'success');
-        
-        if (totalQuestions && question.question_no === totalQuestions) {
-          try {
-            const qType = question.type || 'Manually-Uploaded';
-            const moveRes = await fetch(`${import.meta.env.VITE_API_URL}/api/move-to-production/${encodeURIComponent(paperName)}?type=${encodeURIComponent(qType)}`, {
-              method: 'POST',
-              headers: { 'Authorization': `Bearer ${token}` }
-            });
-            if (moveRes.ok) {
-              addToast('Paper moved to production!', 'success');
-            } else {
-              addToast('Failed to move paper to production', 'error');
-            }
-          } catch (e) {
-            console.error(e);
-          }
-          navigate('/dashboard');
-        } else {
-          await fetchQuestion();
-        }
-      } else {
-        const errorData = await res.json();
-        let errMsg = 'Failed to update question';
-        if (errorData.detail) {
-          errMsg = typeof errorData.detail === 'string' ? errorData.detail : JSON.stringify(errorData.detail);
-        }
-        addToast(errMsg, 'error');
       }
-    } catch (err) {
-      console.error(err);
-      addToast('Error updating question', 'error');
+    });
+    approvedNosRef.current.add(approved.question_no);
+    // Going back to it shows the edited version, not the one loaded before.
+    remember({ ...approved, state: 'Manual-Verified' });
+
+    const isLastQuestion = Boolean(totalQuestions && approved.question_no === totalQuestions);
+    setLoading(true);
+    try {
+      if (isLastQuestion) {
+        // Production copies the saved questions, so every save has to finish first.
+        const allSaved = await waitForSaves();
+        if (!allSaved) {
+          addToast('Some questions are not saved. Retry them, then approve this question again.', 'error');
+          return;
+        }
+        await moveToProduction(approved.type || 'Manually-Uploaded');
+        navigate('/dashboard');
+        return;
+      }
+
+      const next = await resolveNextToReview(approved.question_no).catch(() => null);
+      if (next) {
+        setQuestion(next);
+      } else {
+        // Nothing left after this one: ask the server for the first question still
+        // unverified, once it knows about every approval.
+        await waitForSaves();
+        await fetchQuestion();
+      }
     } finally {
       setLoading(false);
     }
@@ -321,6 +481,29 @@ export function Verification() {
               <ZoomIn className="w-4 h-4" />
             </button>
           </div>
+          <div role="status" aria-live="polite" className="text-xs font-semibold whitespace-nowrap">
+            {failedSaves.length > 0 ? (
+              <span className="flex items-center gap-2 text-rose-600 dark:text-rose-400">
+                {failedSaves.length} not saved
+                <button
+                  onClick={retryFailedSaves}
+                  className="px-2.5 py-1 rounded-md border border-rose-200 dark:border-rose-800 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                >
+                  Retry
+                </button>
+              </span>
+            ) : pendingSaves > 0 ? (
+              <span className="flex items-center gap-2 text-slate-500 dark:text-slate-400">
+                <span className="w-3.5 h-3.5 border-2 border-[#003fb1] dark:border-blue-500 border-t-transparent rounded-full animate-spin"></span>
+                Saving {pendingSaves}…
+              </span>
+            ) : savedCount > 0 ? (
+              <span className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
+                <Check className="w-3.5 h-3.5" />
+                All changes saved
+              </span>
+            ) : null}
+          </div>
           <div className="h-6 w-px bg-slate-200 dark:bg-slate-700"></div>
           <button className="px-4 py-2 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 font-semibold text-xs rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800">Pause Review</button>
         </div>
@@ -368,10 +551,20 @@ export function Verification() {
             </div>
           </div>
 
+          {loading && question && (
+            <div
+              role="status"
+              className="absolute inset-x-0 top-[49px] bottom-[81px] z-10 flex justify-center pt-24 bg-[#faf8ff]/60 dark:bg-[#1a1e29]/60"
+            >
+              <div className="w-7 h-7 border-4 border-[#003fb1] dark:border-blue-500 border-t-transparent rounded-full animate-spin"></div>
+              <span className="sr-only">Loading question</span>
+            </div>
+          )}
+
           <div className="flex-1 overflow-y-auto min-h-0 p-6">
             <div className="max-w-xl mx-auto space-y-4">
               {!previewMode && <MathToolbar activeField={activeFieldId} onInsertSymbol={handleInsertSymbol} />}
-              {loading ? (
+              {loading && !question ? (
                 <div className="text-center p-8 text-slate-500 dark:text-slate-400">Loading question data...</div>
               ) : !question ? (
                 <div className="text-center p-8 text-slate-500 dark:text-slate-400">No questions found.</div>
